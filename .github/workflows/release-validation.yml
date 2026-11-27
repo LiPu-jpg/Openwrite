@@ -29,6 +29,8 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix packages/openwrite-bridge --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix packages/studio-panel --ignore-scripts --no-audit --no-fund
       - run: npm install --global pnpm@9.15.9
       - run: node scripts/prepare.mjs
       - run: npm run doctor
