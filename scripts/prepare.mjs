@@ -6,12 +6,14 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const sourceArchive = await access(new URL('../.git', import.meta.url)).then(() => false, () => true)
 if (sourceArchive) {
-  // pnpm's Git provider copies the package without node_modules. Keep the
-  // local file dependency's target in that source-install package only; the
+  // pnpm's Git provider copies the package without node_modules. Include the
+  // target and install it as a regular local dependency there only; the
   // release tarball built from a git checkout still carries one bundled copy.
   const path = new URL('../package.json', import.meta.url)
   const pkg = JSON.parse(await readFile(path, 'utf8'))
   pkg.files = [...new Set([...pkg.files, 'packages/studio-panel/vendor', 'packages/studio-panel/lib', 'packages/studio-panel/cordis.patch.yml', 'packages/studio-panel/package.json', 'packages/studio-panel/LICENSE', 'packages/studio-panel/README.md'])]
+  pkg.bundledDependencies = pkg.bundledDependencies.filter(name => name !== '@dsh-novel/studio-panel')
+  if (pkg.bundledDependencies.length === 0) delete pkg.bundledDependencies
   await writeFile(path, JSON.stringify(pkg, null, 2) + '\n')
 }
 const manifest = JSON.parse(await readFile(new URL('../release/runtime-manifest.json', import.meta.url), 'utf8'))
