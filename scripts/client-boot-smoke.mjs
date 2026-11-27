@@ -154,7 +154,9 @@ try {
   const presetButton = page.locator('[data-slot="conversation.hero.agentPreset"] button').first()
   await presetButton.waitFor({ state: 'visible', timeout: 10000 })
   await presetButton.click()
-  await page.getByText('OpenWrite 创作', { exact: true }).first().click()
+  // The host can rebuild the roster while asynchronous preset registration
+  // settles. Click the item rather than treating its re-render as a missing preset.
+  await page.getByText('OpenWrite 创作', { exact: true }).first().click({ force: true, timeout: 60_000 })
   for (const name of [/^(创作|Create|Creation)$/, /^(资料|Library)$/, /^(任务|Tasks)$/]) {
     try { await page.getByRole('tab', { name }).waitFor({ timeout: 5000 }) }
     catch (error) { console.error('Workbench UI:', await page.locator('body').innerText()); console.error('Errors:', errors); throw error }
