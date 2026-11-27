@@ -39,7 +39,7 @@ if (!coreRoot) {
     assert.equal(sourceMap.sourcesContent[index], await readFile(join(panel, 'src/client', file), 'utf8'), `Fixture source differs from packaged ${file}`)
   }
   const { transform } = require('lightningcss')
-  const withoutPathHash = value => value.replace(/\.[\w-]+_(?=[A-Za-z])/g, '.')
+  const withoutPathHash = value => value.replace(/[\w-]+_(?=[A-Za-z])/g, '')
   for (const file of ['Workbench.module.css', 'views.module.css']) {
     const filename = join(panel, 'src/client', file)
     const { code } = transform({filename, code: await readFile(filename), cssModules: {pattern: '[hash]_[local]'}, minify: true})

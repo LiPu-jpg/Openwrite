@@ -1,9 +1,19 @@
 // Git installs build here only after the user authorizes this package in pnpm.
 // Precompiled Release tarballs need no install script or sibling checkout.
-import { access, readFile, stat } from 'node:fs/promises'
+import { access, readFile, stat, writeFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
+const sourceArchive = await access(new URL('../.git', import.meta.url)).then(() => false, () => true)
+if (sourceArchive) {
+  // pnpm's Git provider copies the package without node_modules. Keep the
+  // local file dependency's target in that source-install package only; the
+  // release tarball built from a git checkout still carries one bundled copy.
+  const path = new URL('../package.json', import.meta.url)
+  const pkg = JSON.parse(await readFile(path, 'utf8'))
+  pkg.files = [...new Set([...pkg.files, 'packages/studio-panel/vendor', 'packages/studio-panel/lib', 'packages/studio-panel/cordis.patch.yml', 'packages/studio-panel/package.json', 'packages/studio-panel/LICENSE', 'packages/studio-panel/README.md'])]
+  await writeFile(path, JSON.stringify(pkg, null, 2) + '\n')
+}
 const manifest = JSON.parse(await readFile(new URL('../release/runtime-manifest.json', import.meta.url), 'utf8'))
 let built = false
 await access(new URL('../release/' + manifest.wheel.file, import.meta.url))
