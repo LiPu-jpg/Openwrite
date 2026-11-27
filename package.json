@@ -4,7 +4,7 @@
   "description": "OpenWrite 长篇小说领域后端接入 DeepSeek Harness：统一创作 Agent 预设 + 原生创作工作台",
   "type": "module",
   "scripts": {
-    "build": "npm --prefix packages/openwrite-bridge run build && npm --prefix packages/studio-panel run build",
+    "build": "npm --prefix packages/openwrite-bridge run build && npm --prefix packages/studio-panel run build && node scripts/sync-panel.mjs",
     "test:dog": "npm --prefix packages/openwrite-bridge run build && .venv/bin/python conductor/test_dog_artifacts.py",
     "test:epochs": "npm --prefix packages/studio-panel run test:epochs",
     "test:components": "npm --prefix packages/studio-panel run test:components",
@@ -89,6 +89,7 @@
     "release/*.lock",
     "release/*.whl",
     "scripts/prepare.mjs",
+    "scripts/sync-panel.mjs",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",

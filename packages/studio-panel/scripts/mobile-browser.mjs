@@ -39,10 +39,13 @@ if (!coreRoot) {
     assert.equal(sourceMap.sourcesContent[index], await readFile(join(panel, 'src/client', file), 'utf8'), `Fixture source differs from packaged ${file}`)
   }
   const { transform } = require('lightningcss')
+  const withoutPathHash = value => value.replace(/\.[\w-]+_(?=[A-Za-z])/g, '.')
   for (const file of ['Workbench.module.css', 'views.module.css']) {
     const filename = join(panel, 'src/client', file)
     const { code } = transform({filename, code: await readFile(filename), cssModules: {pattern: '[hash]_[local]'}, minify: true})
-    assert.ok(client.includes(code.toString()), `Fixture style differs from packaged ${file}`)
+    // CSS Modules hashes include the build path; fixed source artifacts must
+    // remain acceptable when the acceptance checkout uses a different path.
+    assert.ok(withoutPathHash(client).includes(withoutPathHash(code.toString())), `Fixture style differs from packaged ${file}`)
   }
   for (const file of ['dist/index.min.js', 'dist/index.css', 'dist/js/lute/lute.min.js', 'dist/js/i18n/zh_CN.js', 'dist/js/icons/ant.js']) {
     assert.deepEqual(await readFile(join(panel, 'vendor/vditor', file)), await readFile(join(installed, 'node_modules/@dsh-novel/studio-panel/vendor/vditor', file)), `Vendored fixture differs: ${file}`)

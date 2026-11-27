@@ -41,3 +41,4 @@ if (built || provenanceStale) {
   const result = spawnSync(process.execPath, [fileURLToPath(new URL('./release-provenance.mjs', import.meta.url))], { cwd: root, stdio: 'inherit' })
   if (result.status !== 0) throw new Error('Release provenance generation failed')
 }
+await import('./sync-panel.mjs')
