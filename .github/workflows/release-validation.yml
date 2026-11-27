@@ -89,6 +89,14 @@ jobs:
             # rc.3 was published on Nov 13; keep a cutoff so a later 0.2.2 build
             # cannot leak into this leg.
             before: '2026-11-14T00:00:00Z'
+          - host: '0.2.2-rc.4'
+            # rc.4 was published on Nov 17 and rc.5 followed on Nov 18; keep a
+            # cutoff so the rc.4 leg stays on the Nov 17 batch.
+            before: '2026-11-18T00:00:00Z'
+          - host: '0.2.2-rc.5'
+            # rc.5 was published on Nov 18; keep a cutoff so a later 0.2.2 build
+            # cannot leak into this leg.
+            before: '2026-11-19T00:00:00Z'
           - host: '0.1.7-rc.2'
             # rc.2 was published on Sep 24 and 0.2.0-rc.1 followed on Sep 28;
             # the cutoff keeps this leg on the 0.1.7 batch.

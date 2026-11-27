@@ -38,6 +38,9 @@ try {
     plugin = join(staging, 'package')
     // Runtime dependencies come from this locked checkout; host peers resolve
     // through DSH's own runtime resolver, as they do in an installed profile.
+    // The packed bundle's own dependencies are replaced as one tree so this
+    // fixture can keep using the checkout's locked runtime dependencies.
+    await rm(join(plugin, 'node_modules'), { recursive: true, force: true })
     await symlink(join(root, 'node_modules'), join(plugin, 'node_modules'), 'junction')
   }
   await mkdir(join(profile, 'node_modules'), { recursive: true })
@@ -111,7 +114,7 @@ try {
   }
   assert.equal(await page.getByRole('button', { name: /^(?:Open OpenWrite|OpenWrite|打开 OpenWrite)$/ }).count(), 0, 'bottom-left launcher must be removed')
   const entries = await page.evaluate(() => window.__DSH_BOOT__.entries.map(entry => entry.id))
-  for (const id of expected) assert.ok(entries.includes(id), `${id}: missing client boot entry`)
+  for (const id of expected) assert.ok(entries.includes(id), `${id}: missing client boot entry; actual entries: ${entries.join(', ')}`)
   const hostServices = await page.evaluate(async () => (await fetch('/openwrite-coexist-fixture')).json())
   assert.equal(hostServices.available, true)
   // The companion status route must answer and carry the shape the panel reads.

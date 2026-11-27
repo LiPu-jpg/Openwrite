@@ -16,6 +16,7 @@ const temporary = await mkdtemp(join(tmpdir(), 'openwrite-packaged-regressions-'
 try {
   await extract({ file: resolve(artifact), cwd: temporary, strict: true })
   const root = join(temporary, 'package')
+  await rm(join(root, 'node_modules'), { recursive: true, force: true })
   await symlink(join(checkout, 'node_modules'), join(root, 'node_modules'), 'junction')
   const tests = [
     'scripts/preset-lifecycle.test.mjs',

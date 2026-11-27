@@ -1,6 +1,6 @@
 {
   "name": "dsh-openwrite",
-  "version": "0.2.41",
+  "version": "0.2.42",
   "description": "OpenWrite 长篇小说领域后端接入 DeepSeek Harness：统一创作 Agent 预设 + 原生创作工作台",
   "type": "module",
   "scripts": {
@@ -43,7 +43,7 @@
     },
     "./bridge": "./packages/openwrite-bridge/lib/index.js",
     "./tools": "./packages/openwrite-bridge/lib/preset-tools.js",
-    "./panel": "./packages/studio-panel/lib/index.js",
+    "./panel": "./node_modules/@dsh-novel/studio-panel/lib/index.js",
     "./package.json": "./package.json",
     "./ops-integration": "./presets/openwrite/ops-integration.mjs"
   },
@@ -54,7 +54,7 @@
     "displayName": "小说创作（OpenWrite）",
     "pluginType": "suite",
     "compatibility": {
-      "dsh": "0.1.2-rc.1 || 0.1.5-alpha.1 || 0.1.7-rc.2 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3",
+      "dsh": "0.1.2-rc.1 || 0.1.5-alpha.1 || 0.1.7-rc.2 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5",
       "profiles": [
         "web",
         "desktop"
@@ -72,7 +72,9 @@
         "0.1.7-rc.2": "compatible",
         "0.2.2-rc.1": "compatible",
         "0.2.2-rc.2": "compatible",
-        "0.2.2-rc.3": "compatible"
+        "0.2.2-rc.3": "compatible",
+        "0.2.2-rc.4": "compatible",
+        "0.2.2-rc.5": "compatible"
       }
     }
   },
@@ -82,7 +84,6 @@
     "companions.mjs",
     "plugin.d.ts",
     "cordis.patch.yml",
-    "packages/studio-panel/vendor",
     "presets/openwrite",
     "release/*.json",
     "release/*.lock",
@@ -93,15 +94,10 @@
     "THIRD_PARTY_NOTICES.md",
     "packages/openwrite-bridge/lib",
     "packages/openwrite-bridge/package.json",
-    "packages/studio-panel/lib/index.js",
-    "packages/studio-panel/lib/client.js",
-    "packages/studio-panel/lib/types",
-    "packages/studio-panel/package.json",
     "scripts/maintenance.mjs",
     "scripts/plugin-doctor.mjs",
     "scripts/safe-upgrade.mjs",
     "packages/openwrite-bridge/LICENSE",
-    "packages/studio-panel/LICENSE",
     "release/licenses",
     "release/wheels",
     "release/*.in",
@@ -109,6 +105,7 @@
     "assets"
   ],
   "dependencies": {
+    "@dsh-novel/studio-panel": "file:packages/studio-panel",
     "@deepseek-ai/schemastery": "3.18.2",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
@@ -117,11 +114,14 @@
     "proper-lockfile": "4.1.2",
     "tar": "7.5.7"
   },
+  "bundledDependencies": [
+    "@dsh-novel/studio-panel"
+  ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "4.0.2 || ~4.0.4 || ~4.1.0",
-    "@deepseek-ai/dsh-home-paths": "0.1.2-rc.1 || 0.1.5-alpha.1 || 0.1.7-rc.2 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3",
-    "@deepseek-ai/dsh-settings": "0.1.2-rc.1 || 0.1.5-alpha.1 || 0.1.7-rc.2 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3",
-    "@deepseek-ai/dsh-tools": "0.1.2-rc.1 || 0.1.5-alpha.1 || 0.1.7-rc.2 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3"
+    "@deepseek-ai/dsh-home-paths": "0.1.2-rc.1 || 0.1.5-alpha.1 || 0.1.7-rc.2 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5",
+    "@deepseek-ai/dsh-settings": "0.1.2-rc.1 || 0.1.5-alpha.1 || 0.1.7-rc.2 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.1.2-rc.1 || 0.1.5-alpha.1 || 0.1.7-rc.2 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5"
   },
   "bin": {
     "openwrite-maintenance": "scripts/maintenance.mjs",

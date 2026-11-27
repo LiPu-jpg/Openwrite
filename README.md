@@ -15,7 +15,7 @@ DeepSeek Harness 原生小说规划、连续写章、审稿与本地资产工作
 <p>
   <a href="https://github.com/LiPu-jpg/Openwrite/releases/latest"><img src="https://img.shields.io/github/v/release/LiPu-jpg/Openwrite?style=for-the-badge&color=2464c6&label=Release" alt="Latest Release" /></a>
   <a href="https://www.npmjs.com/package/dsh-openwrite"><img src="https://img.shields.io/npm/v/dsh-openwrite?style=for-the-badge&color=0f766e&label=npm" alt="npm dsh-openwrite" /></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/Host%20dsh-0.1.2--0.2.2--rc.3-1d4ed8?style=for-the-badge" alt="Compatible dsh hosts" /></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/Host%20dsh-0.1.2--0.2.2--rc.5-1d4ed8?style=for-the-badge" alt="Compatible dsh hosts" /></a>
   <a href="package.json"><img src="https://img.shields.io/badge/Node.js-%E2%89%A522.19-3f7d3a?style=for-the-badge&logo=node.js&logoColor=white" alt="Node >= 22.19" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0f766e?style=for-the-badge" alt="Apache-2.0" /></a>
   <a href="https://dsh-plugin.org/plugins/lipu-jpg/openwrite"><img src="https://img.shields.io/badge/dsh--plugin.org-Listed-2563eb?style=for-the-badge" alt="Listed on dsh-plugin.org" /></a>
@@ -110,7 +110,7 @@ dsh web
 <summary>📋 查看兼容的精确 dsh 宿主矩阵与离线 / 固定版本安装说明</summary>
 
 - **精确兼容宿主版本**：
-  `0.1.2-rc.1` · `0.1.5-alpha.1` · `0.1.7-rc.2` · `0.2.0-rc.2` · `0.2.1-rc.2` · `0.2.1-rc.3` · `0.2.1-rc.4` · `0.2.1-rc.5` · `0.2.2-rc.1` · `0.2.2-rc.2` · `0.2.2-rc.3`
+  `0.1.2-rc.1` · `0.1.5-alpha.1` · `0.1.7-rc.2` · `0.2.0-rc.2` · `0.2.1-rc.2` · `0.2.1-rc.3` · `0.2.1-rc.4` · `0.2.1-rc.5` · `0.2.2-rc.1` · `0.2.2-rc.2` · `0.2.2-rc.3` · `0.2.2-rc.4` · `0.2.2-rc.5`
 - **固定版本 / 离线包安装**：需要复现或离线部署时，使用 `dsh-openwrite@<精确版本>`，或从 [GitHub Release](https://github.com/LiPu-jpg/Openwrite/releases/latest) 下载同名 `.tgz`。同一版本的 npm 包与 Release `.tgz` 为同一份 CI 验收产物（内置预编译插件、编辑器资源与 Core wheel）。
 - **`@latest` 说明**：只在执行安装命令时解析最新公开版本，安装后不会后台自动升级，也不会替换正在运行的服务。
 - 完整的源码安装、多环境迁移与卸载规范详见 [安装指南](docs/INSTALL.md)。

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.42：宿主兼容扩到 dsh 0.2.2-rc.4 与 0.2.2-rc.5，修复安装拒绝与工作台客户端装载
+
+修 [#175](https://github.com/LiPu-jpg/Openwrite/issues/175)、[#176](https://github.com/LiPu-jpg/Openwrite/issues/176)–[#185](https://github.com/LiPu-jpg/Openwrite/issues/185)（`dsh-openwrite@0.2.40/0.2.41` 在 `dsh 0.2.2-rc.4` / `0.2.2-rc.5` 上被安装前版本闸门直接拒绝，`plugin does not support the DSH version in use`）：
+
+- 根包与两个内嵌子包（`@dsh-novel/openwrite-bridge`、`@dsh-novel/studio-panel`）以及三个 lock 文件的 `@deepseek-ai/dsh-*` peer 范围、`dsh.compatibility.dsh`、`dshReleases` 同步加入精确宿主 `0.2.2-rc.4` 与 `0.2.2-rc.5`。宿主安装闸门读的是 peer 范围，`dsh.compatibility` 仅为展示元数据。
+- 两个新宿主仍使用 `@deepseek-ai/cordis ~4.1.0`，既有 peer 匹配集合只增不改（`0.1.2-rc.1`、`0.1.5-alpha.1`、`0.1.7-rc.2`、`0.2.0-rc.2`、`0.2.1-rc.2`–`0.2.1-rc.5`、`0.2.2-rc.1`–`0.2.2-rc.3` 不受影响）。
+- 同时修复 0.2.41 引入的工作台客户端回归：`dsh-openwrite/panel` 子路径不会被宿主的客户端模块扫描器识别。面板改用真实包根 `@dsh-novel/studio-panel`，并作为 bundled dependency 随根包发布；发布面只保留一份面板运行文件，已编译进 `client.js` 的前端库归为开发依赖，避免传递依赖重复进入 tarball。Bundle Patch 仍是商店要求的包标识，rc.3–rc.5 的真实客户端验收均覆盖。
+- 发布矩阵与最终验收门禁新增 `0.2.2-rc.4` 与 `0.2.2-rc.5` 的客户端验收任务，按上游发布时间（11-17 / 11-18）设 `--before` 截止，防止后续 0.2.2 构建窜入该腿。
+- 已发布版本不追溯补声明：在 `0.2.2-rc.4` / `0.2.2-rc.5` 宿主上遇到该拒绝时，请升级到 `0.2.42` 或更高版本。
+
 ## 0.2.41：Bundle Patch 改用包标识，修复 DSH STORE 固定 Commit 预检拒绝
 
 修 DSH STORE 对本仓库的固定 Commit 自动预检（[AI-Scarlett/DSH-Store#682](https://github.com/AI-Scarlett/DSH-Store/issues/682)、[#1969](https://github.com/AI-Scarlett/DSH-Store/issues/1969)）：

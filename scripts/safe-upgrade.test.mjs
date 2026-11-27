@@ -21,11 +21,11 @@ async function fixture() {
   await writeFile(join(home, 'settings.yaml'), 'private settings\n')
   return { home, profile, options: { assertStopped: async () => {} } }
 }
-async function installFake(home, profile, spec, log) {
+async function installFake(home, profile, spec, log, panelPath = 'node_modules/@dsh-novel/studio-panel/lib/client.js') {
   assert.equal(spec, 'dsh-openwrite@0.2.25')
   const root = join(home, 'profiles', profile)
   const bundle = join(root, 'node_modules', 'dsh-openwrite')
-  for (const file of ['plugin.mjs', 'cordis.patch.yml', 'packages/openwrite-bridge/lib/index.js', 'packages/studio-panel/lib/client.js']) {
+  for (const file of ['plugin.mjs', 'cordis.patch.yml', 'packages/openwrite-bridge/lib/index.js', panelPath]) {
     const path = join(bundle, file)
     await mkdir(join(path, '..'), { recursive: true })
     await writeFile(path, 'staged package\n')
@@ -63,6 +63,16 @@ test('staged upgrade retains the complete old profile and unrelated settings', a
     assert.deepEqual(after.dsh.profile.bundles, ['other', 'dsh-openwrite'])
     assert.equal(after.dependencies.other, '1')
     assert.equal(await readFile(join(home, 'settings.yaml'), 'utf8'), 'private settings\n')
+  } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+test('staged upgrade accepts the legacy embedded panel layout', async () => {
+  const { home, options } = await fixture()
+  try {
+    const result = await upgradeProfile(home, 'desktop', 'dsh-openwrite@0.2.25', { ...options, run: async (h, p, spec, log) => {
+      await installFake(h, p, spec, log, 'packages/studio-panel/lib/client.js')
+    } })
+    assert.equal(result.status, 'completed')
   } finally { await rm(home, { recursive: true, force: true }) }
 })
 

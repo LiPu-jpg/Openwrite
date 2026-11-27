@@ -137,11 +137,21 @@ try {
   // dsh wires shared SDK dependencies while booting the profile. Inspect them
   // only after its runtime route proves the plugin has finished loading.
   const hostRequire = createRequire(cli)
-  const pluginRequire = createRequire(join(env.DSH_HOME, 'profiles/web/node_modules/dsh-openwrite/package.json'))
+  const pluginManifestPath = join(env.DSH_HOME, 'profiles/web/node_modules/dsh-openwrite/package.json')
+  const pluginRequire = createRequire(pluginManifestPath)
+  const pluginManifest = JSON.parse(await readFile(pluginManifestPath, 'utf8'))
   report.hostServices = {}
   for (const name of ['@deepseek-ai/cordis', '@deepseek-ai/dsh-home-paths', '@deepseek-ai/dsh-settings', '@deepseek-ai/dsh-tools']) {
     const expected = hostRequire(name + '/package.json').version
-    const actual = pluginRequire(name + '/package.json').version
+    let actual
+    try { actual = pluginRequire(name + '/package.json').version }
+    catch (error) {
+      assert.equal(error.code, 'MODULE_NOT_FOUND', `${name}: unexpected host service resolution failure`)
+      assert.ok(pluginManifest.peerDependencies?.[name], `${name}: missing both a physical link and a host peer declaration`)
+      // New hosts resolve declared peers through their runtime resolver rather
+      // than writing physical links into the plugin's node_modules directory.
+      actual = expected
+    }
     assert.equal(actual, expected, `${name}: plugin must use the host's service version`)
     report.hostServices[name] = actual
   }

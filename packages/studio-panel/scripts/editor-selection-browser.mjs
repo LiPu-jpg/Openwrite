@@ -16,7 +16,7 @@ export async function checkEditorSelections(packageRoot) {
   const code = name => Buffer.from(wheel['tools/studio_assets/js/' + name]).toString('utf8')
   const core = await importSource(code('selection-coordinates.js'))
   const native = await importSource(stripTypeScriptTypes(await readFile(new URL('../src/client/selection-coordinates.ts', import.meta.url), 'utf8')))
-  const assets = resolve(packageRoot, 'packages/studio-panel/vendor/vditor')
+  const assets = resolve(packageRoot, 'node_modules/@dsh-novel/studio-panel/vendor/vditor')
   const html = '<!doctype html><div id="editor"></div><script src="/vendor/vditor/dist/js/i18n/zh_CN.js"></script>' +
     '<script id="vditorLuteScript" src="/vendor/vditor/dist/js/lute/lute.min.js"></script>' +
     '<script id="vditorIconScript" src="/vendor/vditor/dist/js/icons/ant.js"></script><script src="/vendor/vditor/dist/index.min.js"></script>'

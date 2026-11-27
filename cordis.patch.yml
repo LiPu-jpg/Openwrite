@@ -6,4 +6,4 @@
       config:
         mode: managed
     - id: studio-panel
-      name: dsh-openwrite/panel
+      name: '@dsh-novel/studio-panel'

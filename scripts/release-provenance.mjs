@@ -37,10 +37,15 @@ async function collect(name, from) {
   for (const child of Object.keys(pkg.dependencies ?? {})) await collect(child, directory)
 }
 for (const name of Object.keys(manifest.dependencies ?? {})) await collect(name, root)
-for (const relative of ['packages/openwrite-bridge', 'packages/studio-panel']) {
+for (const [relative, bundled] of [
+  ['packages/openwrite-bridge', null],
+  // These libraries are compiled into client.js, so they are development
+  // dependencies of the bundled panel rather than installed runtime packages.
+  ['packages/studio-panel', ['@deepseek-ai/schemastery', '@xyflow/react', 'd3', 'elkjs', 'lucide-react']],
+]) {
   const directory = join(root, relative)
   const pkg = JSON.parse(await readFile(join(directory, 'package.json')))
-  for (const name of Object.keys(pkg.dependencies ?? {})) await collect(name, directory)
+  for (const name of bundled ?? Object.keys(pkg.dependencies ?? {})) await collect(name, directory)
 }
 const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
 // pnpm's GitHub source provider downloads a commit archive without .git.

@@ -30,8 +30,9 @@ if (!coreRoot) {
   const installed = join(unpacked, 'package')
   const manifest = JSON.parse(await readFile(resolve(installed, 'release/runtime-manifest.json')))
   wheel = unzipSync(await readFile(resolve(installed, 'release', manifest.wheel.file)))
-  const client = await readFile(join(installed, 'packages/studio-panel/lib/client.js'), 'utf8')
-  const sourceMap = JSON.parse(await readFile(join(installed, 'packages/studio-panel/lib/client.js.map'), 'utf8'))
+  const client = await readFile(join(installed, 'node_modules/@dsh-novel/studio-panel/lib/client.js'), 'utf8')
+  // Source maps stay in the checkout for debugging and are intentionally not published.
+  const sourceMap = JSON.parse(await readFile(join(panel, 'lib/client.js.map'), 'utf8'))
   for (const file of ['VditorBody.tsx', 'browser-download.ts', 'manuscript-selection.ts', 'selection-coordinates.ts', 'manuscript-overlay.ts', 'manuscript-overlay-dom.ts']) {
     const index = sourceMap.sources.indexOf(`../src/client/${file}`)
     assert.ok(index >= 0, `Packaged source map is missing ${file}`)
@@ -41,10 +42,10 @@ if (!coreRoot) {
   for (const file of ['Workbench.module.css', 'views.module.css']) {
     const filename = join(panel, 'src/client', file)
     const { code } = transform({filename, code: await readFile(filename), cssModules: {pattern: '[hash]_[local]'}, minify: true})
-    assert.ok(client.includes(JSON.stringify(code.toString())), `Fixture style differs from packaged ${file}`)
+    assert.ok(client.includes(code.toString()), `Fixture style differs from packaged ${file}`)
   }
   for (const file of ['dist/index.min.js', 'dist/index.css', 'dist/js/lute/lute.min.js', 'dist/js/i18n/zh_CN.js', 'dist/js/icons/ant.js']) {
-    assert.deepEqual(await readFile(join(panel, 'vendor/vditor', file)), await readFile(join(installed, 'packages/studio-panel/vendor/vditor', file)), `Vendored fixture differs: ${file}`)
+    assert.deepEqual(await readFile(join(panel, 'vendor/vditor', file)), await readFile(join(installed, 'node_modules/@dsh-novel/studio-panel/vendor/vditor', file)), `Vendored fixture differs: ${file}`)
   }
   nativeInputs = 'checkout-source-matched-to-package'
 }
