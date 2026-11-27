@@ -6,15 +6,20 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const sourceArchive = await access(new URL('../.git', import.meta.url)).then(() => false, () => true)
 if (sourceArchive) {
-  // pnpm's Git provider copies the package without node_modules. Include the
-  // target and install it as a regular local dependency there only; the
-  // release tarball built from a git checkout still carries one bundled copy.
+  // pnpm's Git provider ignores local file dependencies. Include the panel
+  // and mount that relative module only in a source archive; the release
+  // tarball built from a git checkout keeps the bundled package identity.
   const path = new URL('../package.json', import.meta.url)
   const pkg = JSON.parse(await readFile(path, 'utf8'))
   pkg.files = [...new Set([...pkg.files, 'packages/studio-panel/vendor', 'packages/studio-panel/lib', 'packages/studio-panel/cordis.patch.yml', 'packages/studio-panel/package.json', 'packages/studio-panel/LICENSE', 'packages/studio-panel/README.md'])]
+  delete pkg.dependencies['@dsh-novel/studio-panel']
   pkg.bundledDependencies = pkg.bundledDependencies.filter(name => name !== '@dsh-novel/studio-panel')
   if (pkg.bundledDependencies.length === 0) delete pkg.bundledDependencies
+  pkg.exports['./panel'] = './packages/studio-panel/lib/index.js'
   await writeFile(path, JSON.stringify(pkg, null, 2) + '\n')
+  const patchPath = new URL('../cordis.patch.yml', import.meta.url)
+  const patch = await readFile(patchPath, 'utf8')
+  await writeFile(patchPath, patch.replace("name: '@dsh-novel/studio-panel'", 'name: ./packages/studio-panel/lib/index.js'))
 }
 const manifest = JSON.parse(await readFile(new URL('../release/runtime-manifest.json', import.meta.url), 'utf8'))
 let built = false
