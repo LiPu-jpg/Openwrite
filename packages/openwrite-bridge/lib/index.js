@@ -6,7 +6,7 @@
  */
 import { tmpdir, homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { ManagedRuntime } from './managed-runtime.js';
+import { ManagedRuntime, probeExternalBackend } from './managed-runtime.js';
 import { HostLlmRelay, newRelayToken } from './host-llm.js';
 import { HostWebRelay } from './host-web.js';
 import { join, isAbsolute } from 'node:path';
@@ -202,7 +202,17 @@ export function apply(ctx, config) {
         const connection = ctx.get('connection');
         return connection ? connection.requestRejection({ headers }) : 503;
     };
-    const domain = new NovelDomainService(ctx, { authorizeRequest, baseUrl: config.baseUrl, timeoutMs: config.timeoutMs, outputDir: config.outputDir, resolveWorkspace,
+    const probeExternal = config.mode === 'external'
+        ? () => probeExternalBackend(config.baseUrl, config.authToken)
+        : undefined;
+    const domain = new NovelDomainService(ctx, {
+        authorizeRequest,
+        baseUrl: config.baseUrl,
+        timeoutMs: config.timeoutMs,
+        outputDir: config.outputDir,
+        resolveWorkspace,
+        managed: config.mode === 'managed',
+        ...(probeExternal ? { probeExternal } : {}),
         ...(runtime ? { connect: () => runtime.ensure() }
             : config.authToken ? { connect: async () => ({ baseUrl: config.baseUrl, token: config.authToken }) } : {}),
     });
@@ -216,7 +226,7 @@ export function apply(ctx, config) {
                 return;
             }
             if (req.method === 'GET') {
-                respond(200, runtime?.status() ?? { phase: 'ready', message: 'Using an external writing environment' });
+                respond(200, runtime ? runtime.status() : (await probeExternal()).status);
                 return;
             }
             if (req.method !== 'POST' || req.headers['x-openwrite-studio'] !== '1') {
@@ -244,13 +254,19 @@ export function apply(ctx, config) {
                 const action = JSON.parse(Buffer.concat(chunks).toString()).action;
                 if (action === 'cancel')
                     await runtime?.cancel();
-                else if (action === 'prepare' || action === 'retry')
-                    void runtime?.ensure().catch(() => { });
+                else if (action === 'prepare' || action === 'retry') {
+                    if (runtime)
+                        void runtime.ensure().catch(() => { });
+                    else {
+                        respond(200, (await probeExternal()).status);
+                        return;
+                    }
+                }
                 else {
                     respond(400, { error: 'Unknown action', message: 'Unknown action', code: 'INVALID_ACTION' });
                     return;
                 }
-                respond(202, runtime?.status() ?? { phase: 'ready' });
+                respond(202, runtime ? runtime.status() : (await probeExternal()).status);
             }
             catch {
                 respond(400, { error: 'Invalid request', message: 'Invalid request', code: 'INVALID_INPUT' });

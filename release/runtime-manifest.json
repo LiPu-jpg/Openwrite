@@ -3,7 +3,7 @@
   "dsh": "0.1.2-rc.1",
   "uv_version": "0.11.19",
   "python_version": "3.12.13",
-  "core_version": "5.8.33",
+  "core_version": "5.8.34",
   "contract_version": 1,
   "platforms": {
     "darwin-arm64": {
@@ -42,6 +42,18 @@
         "executable": "python/bin/python3.12"
       }
     },
+    "linux-arm64": {
+      "uv": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.11.19/uv-aarch64-unknown-linux-gnu.tar.gz",
+        "sha256": "83b13ab184a45b7d9a3b0e4b10eaebd50ad41e66cb16dcce8e60aa7be13ae399",
+        "executable": "uv-aarch64-unknown-linux-gnu/uv"
+      },
+      "python": {
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260602/cpython-3.12.13%2B20260602-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "sha256": "437c8514d7ebf42db9e989d73971ce49778fd466e5187d753c18234bbd28ad66",
+        "executable": "python/bin/python3.12"
+      }
+    },
     "win32-x64": {
       "uv": {
         "url": "https://github.com/astral-sh/uv/releases/download/0.11.19/uv-x86_64-pc-windows-msvc.zip",
@@ -56,8 +68,8 @@
     }
   },
   "wheel": {
-    "file": "openwrite-5.8.33-py3-none-any.whl",
-    "sha256": "2f39858e9f1ea0a59d1696e88a648a2d7714b4c3741e9f4cac0d2ab9911fa827"
+    "file": "openwrite-5.8.34-py3-none-any.whl",
+    "sha256": "77f97b0bb0c24bc4b8dd4fa1d349092cadf7aa667142ae1cd14f161542ee261f"
   },
   "requirements": {
     "file": "requirements.lock",
@@ -67,7 +79,7 @@
     "core": {
       "repository": "https://github.com/LiPu-jpg/Openwrite",
       "branch": "native-core",
-      "commit": "da26d4bb1dd090d1aef3e2b04ad8539b422a2c99"
+      "commit": "932ae0bd81c45bd534240dba74d1cd8fb96323bc"
     },
     "cryptography": {
       "package": "cryptography",

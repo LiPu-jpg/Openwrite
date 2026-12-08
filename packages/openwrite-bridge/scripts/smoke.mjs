@@ -340,7 +340,8 @@ assert.deepEqual(routes.map(route => [route.kind, route.path]), [
   ['prefix', '/studio-panel/api'],
   ['exact', '/studio-panel/invalidation.json'],
   ['exact', '/studio-panel/events'],
-], 'domain service owns config, API and invalidation routes')
+  ['exact', '/studio-panel/workspace-dir'],
+], 'domain service owns config, API, invalidation and workspace-dir routes')
 
 function capture() {
   const listeners = {}
@@ -354,8 +355,16 @@ function capture() {
 }
 
 const configRoute = routes.find(route => route.path === '/studio-panel/config.json')
+const preConfigFetch = globalThis.fetch
+globalThis.fetch = async input => {
+  if (String(input).endsWith('/api/health')) {
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  return preConfigFetch(input)
+}
 const configResponse = capture()
 await configRoute.handler({ method: 'GET' }, configResponse)
+globalThis.fetch = preConfigFetch
 assert.equal(configResponse.status, 200)
 // `managed` states whether a static studioUrl is meaningful: in managed mode the
 // real backend is the one connect() resolves, and this smoke runs external.

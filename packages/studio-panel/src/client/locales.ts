@@ -352,10 +352,16 @@ export type StudioPanelKey =
   | 'operations.create.new'
   | 'operations.create.id'
   | 'operations.create.title'
+  | 'operations.create.platform'
+  | 'operations.create.platformHint'
+  | 'operations.create.dirName'
+  | 'operations.create.dirNameHint'
   | 'operations.create.submit'
   | 'operations.create.done'
   | 'operations.create.failed'
   | 'operations.create.pickHint'
+  | 'operations.create.platformPickHint'
+  | 'operations.create.dirPickHint'
   | 'operations.init.hint'
   | 'operations.init.submit'
   | 'operations.cancel'
@@ -479,6 +485,8 @@ export type StudioPanelKey =
   | 'tools.export.metadata.title'
   | 'tools.export.metadata.author'
   | 'tools.export.metadata.language'
+  | 'tools.export.metadata.platform'
+  | 'tools.export.metadata.platformHint'
   | 'tools.export.reviews'
   | 'tools.export.reviews.missing'
   | 'tools.export.reviews.current'
@@ -1671,10 +1679,16 @@ export const zh: Record<StudioPanelKey, string> = {
   'operations.create.id': '小说 ID',
   'operations.create.title': '书名',
   'operations.create.titleHint': '书名',
+  'operations.create.platform': '平台类别（可选）',
+  'operations.create.platformHint': '如：起点 / 番茄 / 晋江',
+  'operations.create.dirName': '保存目录名（可选）',
+  'operations.create.dirNameHint': '默认同小说 ID',
   'operations.create.submit': '创建作品',
   'operations.create.done': '「{title}」已创建',
   'operations.create.failed': '创建失败',
   'operations.create.pickHint': '将在系统目录选择器中选择项目目录',
+  'operations.create.platformPickHint': '将在所选目录下按「{platform}/{dir}」保存',
+  'operations.create.dirPickHint': '将在所选目录下按「{dir}」保存',
   'operations.init.hint': '当前 Workspace 尚未初始化为小说项目，填写小说 ID 与书名完成初始化。',
   'operations.init.submit': '初始化项目',
   'operations.cancel': '取消',
@@ -1797,6 +1811,8 @@ export const zh: Record<StudioPanelKey, string> = {
   'tools.export.metadata.title': '书名',
   'tools.export.metadata.author': '作者',
   'tools.export.metadata.language': '语言',
+  'tools.export.metadata.platform': '平台类别',
+  'tools.export.metadata.platformHint': '可选，如起点、番茄、晋江',
   'tools.export.reviews': '复核新鲜度',
   'tools.export.reviews.missing': '缺少复核',
   'tools.export.reviews.current': '当前有效',
@@ -2998,10 +3014,16 @@ export const en: Record<StudioPanelKey, string> = {
   'operations.create.id': 'Novel ID',
   'operations.create.title': 'Title',
   'operations.create.titleHint': 'Title',
+  'operations.create.platform': 'Platform (optional)',
+  'operations.create.platformHint': 'e.g. Qidian / Fanqie / Jinjiang',
+  'operations.create.dirName': 'Folder name (optional)',
+  'operations.create.dirNameHint': 'Defaults to novel ID',
   'operations.create.submit': 'Create work',
   'operations.create.done': '"{title}" created',
   'operations.create.failed': 'Create failed',
   'operations.create.pickHint': 'You will pick the project directory in the system dialog',
+  'operations.create.platformPickHint': 'Will save as "{platform}/{dir}" inside the chosen folder',
+  'operations.create.dirPickHint': 'Will save as "{dir}" inside the chosen folder',
   'operations.init.hint': 'This Workspace is not initialized as a novel project yet. Enter a novel ID and title to initialize it.',
   'operations.init.submit': 'Initialize project',
   'workspace.unbound': 'No workspace selected',
@@ -3106,6 +3128,8 @@ export const en: Record<StudioPanelKey, string> = {
   'tools.export.metadata.title': 'Title',
   'tools.export.metadata.author': 'Author',
   'tools.export.metadata.language': 'Language',
+  'tools.export.metadata.platform': 'Platform',
+  'tools.export.metadata.platformHint': 'Optional, e.g. Qidian, Fanqie',
   'tools.export.reviews': 'Review freshness',
   'tools.export.reviews.missing': 'Missing reviews',
   'tools.export.reviews.current': 'Current',

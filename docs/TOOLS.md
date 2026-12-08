@@ -566,6 +566,7 @@ Initialize, open and delete a novel project, and manage its archive packages (li
 | title | string | 否 | Book title (max 120 characters). |
 | author | string | 否 | Author credit for delivery export (max 120 characters). |
 | language | string | 否 | Book language tag, e.g. zh-CN or en (default zh-CN). |
+| platform | string | 否 | Optional publishing platform category (e.g. 起点, 番茄, 晋江, 纵横); stored in metadata and used for <platform>/<dir> default save layout. |
 | project_path | string | 否 | Target directory on the server; omit to use the server default location. |
 | template | string | 否 | ["default","demo_short"]；Project template (default "default"). |
 | confirm_novel_id | string | 否 | Must exactly equal the project's novel_id (from its novel_config.yaml). |

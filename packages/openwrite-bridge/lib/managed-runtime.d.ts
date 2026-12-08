@@ -82,6 +82,16 @@ export declare const DEFAULT_BACKOFF_MS: number[];
 export declare function sha256(file: string): Promise<string>;
 /** Diagnostics must not echo provider credentials or authenticated download URLs. */
 export declare function sanitizeDiagnostic(message: string): string;
+export interface ExternalBackendProbe {
+    available: boolean;
+    status: RuntimeStatus;
+}
+/**
+ * Probe an externally managed Studio server's `/api/health` endpoint so
+ * external mode reports real reachability rather than blindly claiming `ready`
+ * when `127.0.0.1:4567` (or a configured remote URL) refuses connections.
+ */
+export declare function probeExternalBackend(baseUrl: string, authToken?: string, timeoutMs?: number): Promise<ExternalBackendProbe>;
 /**
  * Drop bracketed IPv6 literals (e.g. `[::1]`) from a no_proxy value. DSH's
  * loopback bypass list is written for undici as well as generic consumers, but

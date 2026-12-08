@@ -496,6 +496,9 @@ export function OpenWriteSettings({ t, onDispatchFeedbackToAgent }: OpenWriteSet
       } else if (next !== null) {
         setPreparePending(true)
       }
+      if (next !== null && TERMINAL_PHASES.has(next.phase)) {
+        void fetchStudioBackend().then(res => { if (res !== null) setBackend(res) }).catch(() => undefined)
+      }
       setNotice(next === null ? t('settings.section.unavailable') : '')
     } catch (cause) {
       setPreparePending(false)

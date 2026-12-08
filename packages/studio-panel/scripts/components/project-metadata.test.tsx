@@ -29,4 +29,26 @@ describe('publication metadata editing', () => {
     expect((screen.getByLabelText('tools.export.metadata.author') as HTMLInputElement).value).toBe('保留的输入')
     expect(onSaved).not.toHaveBeenCalled()
   })
+
+  it('loads and saves optional platform category metadata when edited', async () => {
+    const fetchStudioApi = vi.fn(async () => ({
+      project: { metadata: { title: '雾城', author: '作者', language: 'zh-CN', platform: '起点' }, metadata_revision: 'sha256:p1' },
+    }))
+    const postStudioApi = vi.fn(async () => ({}))
+    const onSaved = vi.fn()
+    render(<ProjectMetadataEditor {...({ fetchStudioApi, postStudioApi, onSaved, t } as any)} />)
+    fireEvent.click(screen.getByText('tools.metadata.edit'))
+    const platformInput = await screen.findByLabelText('tools.export.metadata.platform') as HTMLInputElement
+    expect(platformInput.value).toBe('起点')
+    fireEvent.change(platformInput, { target: { value: '番茄' } })
+    fireEvent.click(screen.getByText('tools.metadata.save'))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+    expect(postStudioApi).toHaveBeenCalledWith('/project/metadata', {
+      title: '雾城',
+      author: '作者',
+      language: 'zh-CN',
+      platform: '番茄',
+      expected_revision: 'sha256:p1',
+    })
+  })
 })

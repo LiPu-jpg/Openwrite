@@ -14,7 +14,7 @@ import { TasksView, type NavigationRequest } from './TasksView.tsx'
 import { ManuscriptImportWorkspace, ProjectArchiveWorkspace } from './TransferWorkspaces.tsx'
 import { SerialWritingView } from './SerialWritingView.tsx'
 import { useWorkbench, workbenchStore } from './WorkbenchStore.ts'
-import { createNovelWorkspace, initWorkspaceProject, useBindStudioContext, type StudioPanelInjected } from './workspace-context.ts'
+import { PLATFORM_CATEGORY_PRESETS, createNovelWorkspace, initWorkspaceProject, useBindStudioContext, type StudioPanelInjected } from './workspace-context.ts'
 import css from './Workbench.module.css'
 
 /**
@@ -192,9 +192,12 @@ function TransferPanel(props: OperationsViewProps) {
   const notInitialized = workbench.workspaceError === 'WORKSPACE_NOT_INITIALIZED'
   const [initNovelId, setInitNovelId] = useState('')
   const [initTitle, setInitTitle] = useState('')
+  const [initPlatform, setInitPlatform] = useState('')
   const [showCreate, setShowCreate] = useState(false)
   const [newNovelId, setNewNovelId] = useState('')
   const [newTitle, setNewTitle] = useState('')
+  const [newPlatform, setNewPlatform] = useState('')
+  const [newDirName, setNewDirName] = useState('')
   const [exportFormat, setExportFormat] = useState<ExportFormatDto>('md')
   const [exportPurpose, setExportPurpose] = useState<ExportPurposeDto>('delivery')
   const [preflight, setPreflight] = useState<ExportPreflightDto | null>(null)
@@ -243,16 +246,18 @@ function TransferPanel(props: OperationsViewProps) {
       await initWorkspaceProject(postStudioApi, workspace.path, {
         novelId: initNovelId.trim(),
         title: initTitle.trim(),
+        ...(initPlatform.trim() !== '' ? { platform: initPlatform.trim() } : {}),
       })
       say(t('operations.create.done').replace('{title}', initTitle.trim()))
       setInitNovelId('')
       setInitTitle('')
+      setInitPlatform('')
     } catch (cause: unknown) {
       say(`${t('operations.create.failed')}: ${cause instanceof Error ? cause.message : String(cause)}`, true)
     } finally { setBusy('') }
   }
 
-  /** New-work flow: native directory pick → workspace create → init → connect (see workspace-context.ts). */
+  /** New-work flow: native directory pick → optional <platform>/<dir> → workspace create → init → connect. */
   const createNovel = async () => {
     if (busy !== '' || newNovelId.trim() === '' || newTitle.trim() === '') return
     setBusy('create')
@@ -260,12 +265,16 @@ function TransferPanel(props: OperationsViewProps) {
       const result = await createNovelWorkspace({ workspaces, sessions }, postStudioApi, {
         novelId: newNovelId.trim(),
         title: newTitle.trim(),
+        ...(newPlatform.trim() !== '' ? { platform: newPlatform.trim() } : {}),
+        ...(newDirName.trim() !== '' ? { directoryName: newDirName.trim() } : {}),
       })
       if (result === 'created') {
         say(t('operations.create.done').replace('{title}', newTitle.trim()))
         setShowCreate(false)
         setNewNovelId('')
         setNewTitle('')
+        setNewPlatform('')
+        setNewDirName('')
       }
     } catch (cause: unknown) {
       say(`${t('operations.create.failed')}: ${cause instanceof Error ? cause.message : String(cause)}`, true)
@@ -339,6 +348,9 @@ function TransferPanel(props: OperationsViewProps) {
           {showCreate ? t('operations.cancel') : t('operations.create.new')}
         </button>
       </div>
+      <datalist id="openwrite-platform-presets">
+        {PLATFORM_CATEGORY_PRESETS.map(item => <option key={item} value={item} />)}
+      </datalist>
       {notInitialized && workspace !== undefined && (
         <div className={css.projectSwitchRow}>
           <span>{t('operations.init.hint')}</span>
@@ -347,6 +359,9 @@ function TransferPanel(props: OperationsViewProps) {
           <label>{t('operations.create.title')}<input value={initTitle}
             placeholder={t('operations.create.titleHint')}
             maxLength={120} onChange={e => setInitTitle(e.target.value)} /></label>
+          <label>{t('operations.create.platform')}<input value={initPlatform} list="openwrite-platform-presets"
+            placeholder={t('operations.create.platformHint')}
+            maxLength={64} onChange={e => setInitPlatform(e.target.value)} /></label>
           <button type="button" className={css.commandButton} disabled={busy !== '' || initNovelId.trim() === '' || initTitle.trim() === ''}
             onClick={() => void initProject()}>{t('operations.init.submit')}</button>
         </div>
@@ -358,9 +373,21 @@ function TransferPanel(props: OperationsViewProps) {
           <label>{t('operations.create.title')}<input value={newTitle}
             placeholder={t('operations.create.titleHint')}
             maxLength={120} onChange={e => setNewTitle(e.target.value)} /></label>
+          <label>{t('operations.create.platform')}<input value={newPlatform} list="openwrite-platform-presets"
+            placeholder={t('operations.create.platformHint')}
+            maxLength={64} onChange={e => setNewPlatform(e.target.value)} /></label>
+          <label>{t('operations.create.dirName')}<input value={newDirName}
+            placeholder={t('operations.create.dirNameHint')}
+            maxLength={80} onChange={e => setNewDirName(e.target.value)} /></label>
           <button type="button" className={css.commandButton} disabled={busy !== '' || newNovelId.trim() === '' || newTitle.trim() === ''}
             onClick={() => void createNovel()}>{t('operations.create.submit')}</button>
-          <span>{t('operations.create.pickHint')}</span>
+          <span>{newPlatform.trim() !== ''
+            ? t('operations.create.platformPickHint')
+                .replace('{platform}', newPlatform.trim())
+                .replace('{dir}', newDirName.trim() || newNovelId.trim() || 'my-novel')
+            : newDirName.trim() !== ''
+              ? t('operations.create.dirPickHint').replace('{dir}', newDirName.trim())
+              : t('operations.create.pickHint')}</span>
         </div>
       )}
     </section>

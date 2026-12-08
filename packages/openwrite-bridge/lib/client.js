@@ -98,6 +98,7 @@ export function mutationAffectsState(path, body, headers) {
 }
 export class StudioClient {
     connect;
+    externalMode;
     baseUrl;
     timeoutMs;
     onMutation;
@@ -105,6 +106,7 @@ export class StudioClient {
     context;
     constructor(options) {
         this.connect = options.connect;
+        this.externalMode = options.externalMode === true;
         this.baseUrl = options.baseUrl.replace(/\/+$/, '');
         this.timeoutMs = options.timeoutMs;
         this.onMutation = options.onMutation;
@@ -116,7 +118,7 @@ export class StudioClient {
      * notifications report this context so invalidation stays per-root.
      */
     scoped(context) {
-        return new StudioClient({ connect: this.connect, baseUrl: this.baseUrl, timeoutMs: this.timeoutMs, onMutation: this.onMutation, context });
+        return new StudioClient({ connect: this.connect, externalMode: this.externalMode, baseUrl: this.baseUrl, timeoutMs: this.timeoutMs, onMutation: this.onMutation, context });
     }
     /** §3 context headers; empty for a legacy (unscoped) client. */
     contextHeaders() {
@@ -291,7 +293,10 @@ export class StudioClient {
             }
             const cause = error instanceof Error ? error.cause : undefined;
             const detail = cause instanceof Error ? ` (${cause.message})` : cause === undefined ? '' : ` (${String(cause)})`;
-            throw new StudioError(`Studio request failed: ${error instanceof Error ? error.message : String(error)}${detail}`, 0, timedOut ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR');
+            const externalHint = !timedOut && this.externalMode
+                ? ` — external OpenWrite Studio at ${this.baseUrl} is unreachable; start Studio or switch openwrite-bridge to mode: managed`
+                : '';
+            throw new StudioError(`Studio request failed: ${error instanceof Error ? error.message : String(error)}${detail}${externalHint}`, 0, timedOut ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR');
         }
     }
     /**

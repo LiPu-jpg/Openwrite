@@ -1,4 +1,4 @@
-import type { BackendConnection } from './managed-runtime.js';
+import { type BackendConnection, type ExternalBackendProbe } from './managed-runtime.js';
 import { Service, type Context } from '@deepseek-ai/cordis';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { StudioClient, type WorkspaceContext } from './client.js';
@@ -6,6 +6,7 @@ export declare const CONFIG_ROUTE = "/studio-panel/config.json";
 export declare const API_PROXY_ROUTE = "/studio-panel/api";
 export declare const EVENTS_ROUTE = "/studio-panel/events";
 export declare const INVALIDATION_ROUTE = "/studio-panel/invalidation.json";
+export declare const WORKSPACE_DIR_ROUTE = "/studio-panel/workspace-dir";
 /** Every browser write path the proxy forwards. Exported for the regression test. */
 export declare const WRITABLE_PATHS: Set<string>;
 export declare const WRITABLE_PATH_RE: RegExp;
@@ -32,6 +33,10 @@ export interface NovelDomainOptions {
     outputDir?: string;
     authorizeRequest?: (headers: Record<string, string | string[] | undefined>) => number | undefined;
     connect?: () => Promise<BackendConnection>;
+    /** Explicit managed vs external mode; defaults to `connect !== undefined` for direct test callers. */
+    managed?: boolean;
+    /** Health probe for external mode so `/studio-panel/config.json` reports live reachability. */
+    probeExternal?: () => Promise<ExternalBackendProbe>;
     baseUrl: string;
     timeoutMs: number;
     /**
@@ -52,6 +57,8 @@ export declare class NovelDomainService extends Service {
     readonly client: StudioClient;
     private readonly authorizeRequest;
     private readonly connect;
+    private readonly managed;
+    private readonly probeExternal;
     readonly baseUrl: string;
     private readonly resolveWorkspace;
     /** Undelivered SSE bytes per stream, for backpressure (see notifyMutation). */

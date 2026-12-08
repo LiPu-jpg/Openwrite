@@ -145,7 +145,7 @@ test('Cordis unload ends all SSE responses; reload restores isolated streams', a
   assert.match(a.chunks[2] ?? '', /NOVEL_DOMAIN_DISPOSED/)
 
   await host.root.plugin(plugin, plugin.Config({}))
-  assert.equal(host.routes.size, 5)
+  assert.equal(host.routes.size, 6)
   const fresh = new ResponseCapture()
   await host.routes.get('/studio-panel/events').handler({ method: 'GET', url: '/studio-panel/events?workspace=a' }, fresh)
   host.root.novelDomain.notifyMutation('/api/document', { workspaceRoot: '/novels/a' })
@@ -165,7 +165,7 @@ test('webServer dependency replacement also closes the old injection scope', asy
   assert.equal(domain.streams.size, 0)
   assert.equal(host.routes.size, 0)
   await host.root.plugin(host.WebServer)
-  assert.equal(host.routes.size, 5)
+  assert.equal(host.routes.size, 6)
   const fresh = new ResponseCapture()
   await host.routes.get('/studio-panel/events').handler({ method: 'GET', url: '/studio-panel/events?workspace=a' }, fresh)
   assert.equal(fresh.chunks.length, 1)
@@ -324,16 +324,162 @@ test('misconfiguration fails at startup, not at the first request', async t => {
   t.after(() => rm('/tmp/ow-x', { recursive: true, force: true }))
 })
 
-test('the config route declares managed mode and the configured URL', async t => {
+test('the config route declares managed mode and probes external backend health', async t => {
+  let healthy = true
+  t.mock.method(globalThis, 'fetch', async input => {
+    if (String(input).endsWith('/api/health')) {
+      if (healthy) return jsonResponse({ ok: true })
+      const err = new Error('fetch failed')
+      err.cause = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:4567'), { code: 'ECONNREFUSED' })
+      throw err
+    }
+    return jsonResponse({ ok: true })
+  })
   const host = await mountHost()
   t.after(() => host.root.fiber.dispose())
-  const capture = new ResponseCapture()
-  await host.routes.get('/studio-panel/config.json').handler({ method: 'GET', url: '/studio-panel/config.json' }, capture)
-  const payload = JSON.parse(capture.chunks.join(''))
-  // The route must say which mode it is in: `studioUrl` alone is the configured
-  // default (often the never-bound 127.0.0.1:4567), not the managed backend.
-  assert.equal(payload.managed, false)
-  assert.equal(payload.studioUrl, 'http://127.0.0.1:4567')
+  const okCapture = new ResponseCapture()
+  await host.routes.get('/studio-panel/config.json').handler({ method: 'GET', url: '/studio-panel/config.json' }, okCapture)
+  const okPayload = JSON.parse(okCapture.chunks.join(''))
+  assert.equal(okPayload.managed, false)
+  assert.equal(okPayload.studioUrl, 'http://127.0.0.1:4567')
+  assert.equal(okPayload.available, undefined)
+
+  // Issue #188: when external Studio at 127.0.0.1:4567 refuses connections,
+  // both /studio-panel/config.json and /studio-panel/runtime must report it down
+  // instead of blindly claiming ready + available.
+  healthy = false
+  const downConfig = new ResponseCapture()
+  await host.routes.get('/studio-panel/config.json').handler({ method: 'GET', url: '/studio-panel/config.json' }, downConfig)
+  const downConfigPayload = JSON.parse(downConfig.chunks.join(''))
+  assert.equal(downConfigPayload.managed, false)
+  assert.equal(downConfigPayload.available, false)
+
+  const downRuntime = new ResponseCapture()
+  await host.routes.get('/studio-panel/runtime').handler({ method: 'GET', url: '/studio-panel/runtime', headers: {} }, downRuntime)
+  const downRuntimePayload = JSON.parse(downRuntime.chunks.join(''))
+  assert.equal(downRuntimePayload.phase, 'error')
+  assert.match(downRuntimePayload.message, /unreachable/i)
+  assert.match(downRuntimePayload.error, /ECONNREFUSED/)
+
+  // Retry re-probes the external server and turns ready once it comes up.
+  healthy = true
+  const retryRuntime = new ResponseCapture()
+  await host.routes.get('/studio-panel/runtime').handler({
+    method: 'POST',
+    url: '/studio-panel/runtime',
+    headers: { 'x-openwrite-studio': '1' },
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ action: 'retry' })) },
+  }, retryRuntime)
+  assert.equal(retryRuntime.status, 200)
+  assert.equal(JSON.parse(retryRuntime.chunks.join('')).phase, 'ready')
+})
+
+test('external mode with authToken still reports managed:false and flags 401/403', async t => {
+  const seenHeaders = []
+  t.mock.method(globalThis, 'fetch', async (_input, init) => {
+    seenHeaders.push(init?.headers)
+    return new Response('unauthorized', { status: 401 })
+  })
+  const root = new Context()
+  const routes = new Map()
+  root.provide('connection', { requestRejection: () => undefined })
+  await root.plugin(class extends Service { constructor(ctx) { super(ctx, 'tools') } register() {} })
+  await root.plugin(class extends Service {
+    constructor(ctx) { super(ctx, 'webServer') }
+    register(route) { routes.set(route.path, route); return () => { routes.delete(route.path) } }
+  })
+  await root.plugin(plugin, plugin.Config({ mode: 'external', baseUrl: 'http://127.0.0.1:4567', authToken: 'secret-token-123' }))
+  t.after(() => root.fiber.dispose())
+
+  const cfg = new ResponseCapture()
+  await routes.get('/studio-panel/config.json').handler({ method: 'GET', url: '/studio-panel/config.json' }, cfg)
+  const cfgPayload = JSON.parse(cfg.chunks.join(''))
+  assert.equal(cfgPayload.managed, false)
+  assert.equal(cfgPayload.available, false)
+
+  const rt = new ResponseCapture()
+  await routes.get('/studio-panel/runtime').handler({ method: 'GET', url: '/studio-panel/runtime', headers: {} }, rt)
+  const rtPayload = JSON.parse(rt.chunks.join(''))
+  assert.equal(rtPayload.phase, 'error')
+  assert.match(rtPayload.message, /authToken/)
+  assert.doesNotMatch(rtPayload.error ?? '', /secret-token-123/)
+  assert.equal(seenHeaders[0]?.Authorization, 'Bearer secret-token-123')
+})
+
+test('external StudioClient NETWORK_ERROR explains external Studio is unreachable', async t => {
+  t.mock.method(globalThis, 'fetch', async () => {
+    const err = new Error('fetch failed')
+    err.cause = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:4567'), { code: 'ECONNREFUSED' })
+    throw err
+  })
+  const client = new StudioClient({ baseUrl: 'http://127.0.0.1:4567', timeoutMs: 1_000, externalMode: true })
+  await assert.rejects(() => client.getJson('/api/workspace'), error => {
+    assert.equal(error.code, 'NETWORK_ERROR')
+    assert.match(error.message, /external OpenWrite Studio at http:\/\/127\.0\.0\.1:4567 is unreachable/)
+    return true
+  })
+})
+
+test('POST /studio-panel/workspace-dir creates <platform>/<dir> safely and rejects traversal', async t => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'openwrite-platform-dir-'))
+  t.after(() => rm(baseDir, { recursive: true, force: true }))
+  const host = await mountHost()
+  t.after(() => host.root.fiber.dispose())
+  const route = host.routes.get('/studio-panel/workspace-dir')
+
+  const post = async (body, headers = { 'x-openwrite-studio': '1' }) => {
+    const res = new ResponseCapture()
+    await route.handler({
+      method: 'POST',
+      url: '/studio-panel/workspace-dir',
+      headers,
+      async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)) },
+    }, res)
+    return { status: res.status, body: JSON.parse(res.chunks.join('')) }
+  }
+
+  // Missing write header rejected
+  const noHeader = await post({ basePath: baseDir, platform: '番茄', directoryName: 'my_book' }, {})
+  assert.equal(noHeader.status, 405)
+
+  // Valid platform/dir creation
+  const created = await post({ basePath: baseDir, platform: '番茄', directoryName: 'my_book' })
+  assert.equal(created.status, 200)
+  assert.equal(created.body.platform, '番茄')
+  assert.equal(created.body.directoryName, 'my_book')
+  assert.ok(created.body.path.endsWith(join('番茄', 'my_book')))
+
+  // Path traversal rejected
+  for (const bad of [
+    { basePath: baseDir, platform: '../escape', directoryName: 'book' },
+    { basePath: baseDir, platform: 'a/b', directoryName: 'book' },
+    { basePath: baseDir, platform: '起点', directoryName: '../escape' },
+    { basePath: 'relative/path', platform: '起点', directoryName: 'book' },
+  ]) {
+    const rejected = await post(bad)
+    assert.equal(rejected.status, 400)
+  }
+})
+
+test('novel_project(action="init") validates and forwards optional platform category', async t => {
+  const bodies = []
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    bodies.push(JSON.parse(String(init.body)))
+    return jsonResponse({ ok: true, data: { initialized: true } })
+  })
+  const client = new StudioClient({ baseUrl: 'http://127.0.0.1:9', timeoutMs: 1_000 }).scoped({ workspaceRoot: '/novels/a' })
+  const tools = []
+  registerNovelTools({ tools: { register: tool => tools.push(tool) } }, () => client, { timeoutMs: 1_000 })
+  const tool = tools.find(item => item.name === 'novel_project')
+  const exec = { signal: new AbortController().signal }
+
+  await tool.execute({ action: 'init', novel_id: 'demo_book', title: '测试书', platform: '起点' }, exec)
+  assert.equal(bodies[0].platform, '起点')
+
+  await assert.rejects(
+    () => tool.execute({ action: 'init', novel_id: 'demo_book', title: '测试书', platform: '../bad' }, exec),
+    /platform must be at most 64 characters/,
+  )
 })
 
 test('both export tools reject paths and preserve normal Unicode filenames inside their workspace', async t => {

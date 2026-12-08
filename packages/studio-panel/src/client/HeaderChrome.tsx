@@ -3,7 +3,7 @@ import { BookOpen, MoreHorizontal, RefreshCw } from 'lucide-react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { StudioApiInjected } from './api.ts'
 import { useWorkbench, workbenchStore } from './WorkbenchStore.ts'
-import { initWorkspaceProject, useBindStudioContext, type StudioPanelInjected } from './workspace-context.ts'
+import { PLATFORM_CATEGORY_PRESETS, initWorkspaceProject, useBindStudioContext, type StudioPanelInjected } from './workspace-context.ts'
 import css from './Workbench.module.css'
 
 type HeaderProps = PropsRuntime<'conversation.session.header.actions'> & PropsLocale<'studio-panel'>
@@ -90,6 +90,7 @@ export function WorkspaceContextChip(props: ContextChipProps) {
   const [error, setError] = useState('')
   const [novelId, setNovelId] = useState('')
   const [title, setTitle] = useState('')
+  const [platform, setPlatform] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -136,10 +137,15 @@ export function WorkspaceContextChip(props: ContextChipProps) {
     setBusy(true)
     setError('')
     try {
-      await initWorkspaceProject(postStudioApi, workspace.path, { novelId: novelId.trim(), title: title.trim() })
+      await initWorkspaceProject(postStudioApi, workspace.path, {
+        novelId: novelId.trim(),
+        title: title.trim(),
+        ...(platform.trim() !== '' ? { platform: platform.trim() } : {}),
+      })
       setOpen(false)
       setNovelId('')
       setTitle('')
+      setPlatform('')
     } catch (cause: unknown) {
       setError(`${t('operations.create.failed')}: ${cause instanceof Error ? cause.message : String(cause)}`)
     } finally { setBusy(false) }
@@ -169,6 +175,13 @@ export function WorkspaceContextChip(props: ContextChipProps) {
       <label className={css.contextChipField}>{t('operations.create.title')}
         <input value={title} placeholder={t('operations.create.titleHint')} maxLength={120}
           onChange={e => setTitle(e.target.value)} /></label>
+      <label className={css.contextChipField}>{t('operations.create.platform')}
+        <input value={platform} list="openwrite-chip-platform-presets"
+          placeholder={t('operations.create.platformHint')} maxLength={64}
+          onChange={e => setPlatform(e.target.value)} /></label>
+      <datalist id="openwrite-chip-platform-presets">
+        {PLATFORM_CATEGORY_PRESETS.map(item => <option key={item} value={item} />)}
+      </datalist>
       <button type="button" className={css.commandButton}
         disabled={busy || novelId.trim() === '' || title.trim() === ''}
         onClick={() => void initProject()}>{t('operations.init.submit')}</button>

@@ -195,4 +195,32 @@ describe('OperationsView workspace block', () => {
     await screen.findByText('我的小说')
     expect(screen.queryByText('operations.init.hint')).toBeNull()
   })
+
+  it('creates a new work under <picked>/<platform>/<dir> when platform category is supplied', async () => {
+    const { createNovelWorkspace } = await import('../../src/client/workspace-context.ts')
+    const pickDirectory = vi.fn(async () => '/novels/root')
+    const create = vi.fn(async ({ path }: { path: string }) => ({ workspaceId: 'ws-plat', path, title: '书名' }))
+    const connectWorkspace = vi.fn(async () => 'sess-plat')
+    const openSession = vi.fn()
+    const postStudioApi = vi.fn(async () => ({}))
+    const prepareDirectory = vi.fn(async ({ basePath, platform, directoryName }: { basePath: string; platform?: string; directoryName: string }) =>
+      `${basePath}/${platform}/${directoryName}`)
+
+    const result = await createNovelWorkspace(
+      { workspaces: { pickDirectory, create, connectWorkspace, openSession } as never, sessions: {} as never },
+      postStudioApi,
+      { novelId: 'my_book', title: '我的小说', platform: '番茄', directoryName: '修仙传' },
+      prepareDirectory,
+    )
+
+    expect(result).toBe('created')
+    expect(prepareDirectory).toHaveBeenCalledWith({ basePath: '/novels/root', platform: '番茄', directoryName: '修仙传' })
+    expect(create).toHaveBeenCalledWith({ path: '/novels/root/番茄/修仙传' })
+    expect(postStudioApi).toHaveBeenCalledWith('/project/init', {
+      project_path: '/novels/root/番茄/修仙传',
+      novel_id: 'my_book',
+      title: '我的小说',
+      platform: '番茄',
+    })
+  })
 })

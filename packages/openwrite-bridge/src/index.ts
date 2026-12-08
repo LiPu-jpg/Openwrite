@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 
 import { tmpdir, homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { ManagedRuntime } from './managed-runtime.js'
+import { ManagedRuntime, probeExternalBackend } from './managed-runtime.js'
 import { HostLlmRelay, newRelayToken, type HostDefaultSelection, type HostLlmService } from './host-llm.js'
 import { HostWebRelay, type HostWebService } from './host-web.js'
 import { join, isAbsolute } from 'node:path'
@@ -200,7 +200,17 @@ export function apply(ctx: Context, config: Config) {
     const connection = ctx.get('connection')
     return connection ? connection.requestRejection({ headers }) : 503
   }
-  const domain = new NovelDomainService(ctx, { authorizeRequest, baseUrl: config.baseUrl, timeoutMs: config.timeoutMs, outputDir: config.outputDir, resolveWorkspace,
+  const probeExternal = config.mode === 'external'
+    ? () => probeExternalBackend(config.baseUrl, config.authToken)
+    : undefined
+  const domain = new NovelDomainService(ctx, {
+    authorizeRequest,
+    baseUrl: config.baseUrl,
+    timeoutMs: config.timeoutMs,
+    outputDir: config.outputDir,
+    resolveWorkspace,
+    managed: config.mode === 'managed',
+    ...(probeExternal ? { probeExternal } : {}),
     ...(runtime ? { connect: () => runtime.ensure() }
       : config.authToken ? { connect: async () => ({ baseUrl: config.baseUrl, token: config.authToken }) } : {}),
   })
@@ -210,7 +220,10 @@ export function apply(ctx: Context, config: Config) {
       const respond = (code: number, data: unknown) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)) }
       const rejection = authorizeRequest(req.headers)
       if (rejection !== undefined) { respond(rejection, { error: 'dsh browser authentication required', message: 'dsh browser authentication required', code: 'AUTHENTICATION_REQUIRED' }); return }
-      if (req.method === 'GET') { respond(200, runtime?.status() ?? { phase: 'ready', message: 'Using an external writing environment' }); return }
+      if (req.method === 'GET') {
+        respond(200, runtime ? runtime.status() : (await probeExternal!()).status)
+        return
+      }
       if (req.method !== 'POST' || req.headers['x-openwrite-studio'] !== '1') { respond(405, { error: 'Method not allowed', message: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' }); return }
       const chunks: Buffer[] = []
       let size = 0
@@ -226,9 +239,11 @@ export function apply(ctx: Context, config: Config) {
       try {
         const action = JSON.parse(Buffer.concat(chunks).toString()).action
         if (action === 'cancel') await runtime?.cancel()
-        else if (action === 'prepare' || action === 'retry') void runtime?.ensure().catch(() => {})
-        else { respond(400, { error: 'Unknown action', message: 'Unknown action', code: 'INVALID_ACTION' }); return }
-        respond(202, runtime?.status() ?? { phase: 'ready' })
+        else if (action === 'prepare' || action === 'retry') {
+          if (runtime) void runtime.ensure().catch(() => {})
+          else { respond(200, (await probeExternal!()).status); return }
+        } else { respond(400, { error: 'Unknown action', message: 'Unknown action', code: 'INVALID_ACTION' }); return }
+        respond(202, runtime ? runtime.status() : (await probeExternal!()).status)
       } catch { respond(400, { error: 'Invalid request', message: 'Invalid request', code: 'INVALID_INPUT' }) }
     },
   }), 'openwrite: runtime controls'))

@@ -45,6 +45,8 @@ export declare class StudioError extends Error {
 }
 export interface StudioClientOptions {
     connect?: () => Promise<BackendConnection>;
+    /** True when talking to an externally managed Studio server rather than managed runtime. */
+    externalMode?: boolean;
     /** Studio base URL, e.g. `http://127.0.0.1:4567`. */
     baseUrl: string;
     /** Per-request timeout in milliseconds (backstop; the dsh timeout policy owns the budget). */
@@ -66,6 +68,7 @@ export type QueryParams = Record<string, string | string[]>;
 export declare function mutationAffectsState(path: string, body: unknown, headers?: Headers): boolean;
 export declare class StudioClient {
     private readonly connect;
+    private readonly externalMode;
     private readonly baseUrl;
     private readonly timeoutMs;
     private readonly onMutation;

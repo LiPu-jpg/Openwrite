@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased：修复外部后端健康探测与 Linux ARM64 托管运行时、支持平台类别目录保存及初始化项目写前简报（Core 5.8.34）
+
+修 [#188](https://github.com/LiPu-jpg/Openwrite/issues/188)、[#189](https://github.com/LiPu-jpg/Openwrite/issues/189) 及 [#180](https://github.com/LiPu-jpg/Openwrite/issues/180)：
+
+- **新增 `linux-arm64`（Linux aarch64）原生托管运行时并修复外部模式健康误报（[#188](https://github.com/LiPu-jpg/Openwrite/issues/188)）**：
+  - `release/runtime-manifest.json` 新增 `linux-arm64` 官方校验条目（`uv-aarch64-unknown-linux-gnu` 与 `cpython-3.12.13+20260602-aarch64-unknown-linux-gnu`），经 `requirements.lock` `--only-binary :all: --require-hashes` 干跑验证全部依赖具备官方二进制轮子，Linux aarch64 不再被迫切到外部模式。
+  - 修复 `mode: external` 下 `/studio-panel/runtime` 与 `/studio-panel/config.json` 盲目返回 `phase: ready` / `available: true` 的缺陷（同时修复带 `authToken` 时 `managed` 误报为 `true`）：现通过 `/api/health` 实时探测外部 Studio 可达性与鉴权状态；`127.0.0.1:4567` 拒绝连接时准确返回 `phase: error` 与 `available: false`，设置页「重试」按钮可重新探测并刷新状态，`StudioClient` 网络错误提示明确指引启动外部 Studio 或切回 `mode: managed`。
+- **新增「平台类别」元数据与 `平台/目录` 作品保存布局（[#189](https://github.com/LiPu-jpg/Openwrite/issues/189)，Core 5.8.34）**：
+  - Core `normalize_project_metadata`、`init_project`、`initialize_project`、`update_project_metadata` 与 `_project_payload` 新增可选 `platform` 字段（严格校验单段安全目录名，拒绝路径穿越与非法文件名字符）；未指定 `project_path` 时默认按 `OpenWriteNovels/<平台>/<目录>` 保存。
+  - Bridge 新增鉴权与写头保护的 `POST /studio-panel/workspace-dir` 路由，并扩展 `novel_project(action="init")` 支持可选 `platform` 参数。
+  - 工作台「新建作品」支持选择/自定义平台类别（内置起点、番茄、晋江、纵横、七猫、刺猬猫、飞卢、息壤建议项）与保存目录名并实时预览 `平台/目录` 路径，初始化工作区与「编辑作品信息」同步支持维护平台类别。
+- **修复已初始化项目在未写正文前无法生成章节写前简报（[#180](https://github.com/LiPu-jpg/Openwrite/issues/180)，Core 5.8.34）**：
+  - Core `ChapterWorkBriefService.get()`（对应 `novel_chapter_work`）支持解析已初始化项目中已在 `src/outline.md` / `hierarchy.yaml` / `current_chapter` 规划但尚未生成正文文件的章节，返回 `save_status: "not_started"` 的完整写前工作简报（含章纲标题、目标字数与到期/超期/待埋伏笔义务），不再错误返回 `404 CHAPTER_NOT_FOUND`；大纲外不存在的章节仍保持 `CHAPTER_NOT_FOUND`。
+
 ## 0.2.42：宿主兼容扩到 dsh 0.2.2-rc.4 与 0.2.2-rc.5，修复安装拒绝与工作台客户端装载
 
 修 [#175](https://github.com/LiPu-jpg/Openwrite/issues/175)、[#176](https://github.com/LiPu-jpg/Openwrite/issues/176)–[#185](https://github.com/LiPu-jpg/Openwrite/issues/185)（`dsh-openwrite@0.2.40/0.2.41` 在 `dsh 0.2.2-rc.4` / `0.2.2-rc.5` 上被安装前版本闸门直接拒绝，`plugin does not support the DSH version in use`）：

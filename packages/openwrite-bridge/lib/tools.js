@@ -1648,6 +1648,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
             title: { type: 'string', description: 'Book title (max 120 characters).' },
             author: { type: 'string', description: 'Author credit for delivery export (max 120 characters).' },
             language: { type: 'string', description: 'Book language tag, e.g. zh-CN or en (default zh-CN).' },
+            platform: { type: 'string', description: 'Optional publishing platform category (e.g. 起点, 番茄, 晋江, 纵横); stored in metadata and used for <platform>/<dir> default save layout.' },
             project_path: { type: 'string', description: 'Target directory on the server; omit to use the server default location.' },
             template: { type: 'string', enum: ['default', 'demo_short'], description: 'Project template (default "default").' },
             confirm_novel_id: { type: 'string', description: 'Must exactly equal the project\'s novel_id (from its novel_config.yaml).' },
@@ -1681,6 +1682,13 @@ export function registerNovelTools(ctx, clientFactory, options) {
                         body['author'] = args.author;
                     if (args.language !== undefined)
                         body['language'] = args.language;
+                    if (args.platform !== undefined) {
+                        const platform = args.platform.trim();
+                        if (platform.length > 64 || /[\x00-\x1f\\/:*?"<>|]/.test(platform) || platform === '.' || platform === '..' || platform.includes('..') || platform.endsWith('.')) {
+                            throw new Error('platform must be at most 64 characters and cannot contain path separators, .., control characters, or invalid filename characters');
+                        }
+                        body['platform'] = platform;
+                    }
                     if (args.project_path !== undefined)
                         body['project_path'] = args.project_path;
                     if (args.template !== undefined)

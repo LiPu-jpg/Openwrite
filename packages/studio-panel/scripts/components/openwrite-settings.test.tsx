@@ -586,4 +586,40 @@ describe('OpenWriteSettings', () => {
     expect(createFn).toHaveBeenCalledWith({ agentPreset: 'openwrite' })
     expect(openSessionFn).toHaveBeenCalledWith('sess-created')
   })
+
+  it('flags unreachable external Studio in diagnostics and refreshes backend availability on retry', async () => {
+    let reachable = false
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/studio-panel/runtime') && init?.method === 'POST') {
+        reachable = true
+        return new Response(JSON.stringify({ phase: 'ready', message: 'Using an external writing environment' }), { status: 200 })
+      }
+      if (url.endsWith('/studio-panel/runtime')) {
+        return new Response(JSON.stringify(reachable
+          ? { phase: 'ready', message: 'Using an external writing environment' }
+          : { phase: 'error', message: 'External writing environment at http://127.0.0.1:4567 is unreachable', error: 'fetch failed (connect ECONNREFUSED 127.0.0.1:4567)' }), { status: 200 })
+      }
+      if (url.endsWith('/studio-panel/config.json')) {
+        return new Response(JSON.stringify({ studioUrl: 'http://127.0.0.1:4567', managed: false, ...(reachable ? {} : { available: false }) }), { status: 200 })
+      }
+      if (url.endsWith('/studio-panel/host-model')) {
+        return new Response(JSON.stringify({ available: true, provider: 'custom', model: 'm1', reasoningEffort: '' }), { status: 200 })
+      }
+      if (url.endsWith('/studio-panel/companions')) {
+        return new Response(JSON.stringify({ host: '0.2.2-rc.1', dog: { installed: false, usable: false }, ops: { installed: false, usable: false }, freeModel: { installed: false, usable: false } }), { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    }))
+
+    render(<OpenWriteSettings t={t} />)
+    const summary = await screen.findByTestId('openwrite-diagnostic-summary')
+    await waitFor(() => expect(summary.textContent).toContain('backend_mode: external'))
+    expect(summary.textContent).toContain('runtime_phase: error')
+    expect(summary.textContent).toContain('backend_available: false')
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(summary.textContent).toContain('runtime_phase: ready'))
+    await waitFor(() => expect(summary.textContent).toContain('backend_available: true'))
+  })
 })

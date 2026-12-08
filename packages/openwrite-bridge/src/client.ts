@@ -77,6 +77,8 @@ export class StudioError extends Error {
 
 export interface StudioClientOptions {
   connect?: () => Promise<BackendConnection>
+  /** True when talking to an externally managed Studio server rather than managed runtime. */
+  externalMode?: boolean
   /** Studio base URL, e.g. `http://127.0.0.1:4567`. */
   baseUrl: string
   /** Per-request timeout in milliseconds (backstop; the dsh timeout policy owns the budget). */
@@ -149,6 +151,7 @@ export function mutationAffectsState(path: string, body: unknown, headers?: Head
 
 export class StudioClient {
   private readonly connect: (() => Promise<BackendConnection>) | undefined
+  private readonly externalMode: boolean
   private readonly baseUrl: string
   private readonly timeoutMs: number
   private readonly onMutation: ((path: string, context?: WorkspaceContext) => void) | undefined
@@ -157,6 +160,7 @@ export class StudioClient {
 
   constructor(options: StudioClientOptions) {
     this.connect = options.connect
+    this.externalMode = options.externalMode === true
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.timeoutMs = options.timeoutMs
     this.onMutation = options.onMutation
@@ -169,7 +173,7 @@ export class StudioClient {
    * notifications report this context so invalidation stays per-root.
    */
   scoped(context: WorkspaceContext): StudioClient {
-    return new StudioClient({ connect: this.connect, baseUrl: this.baseUrl, timeoutMs: this.timeoutMs, onMutation: this.onMutation, context })
+    return new StudioClient({ connect: this.connect, externalMode: this.externalMode, baseUrl: this.baseUrl, timeoutMs: this.timeoutMs, onMutation: this.onMutation, context })
   }
 
   /** §3 context headers; empty for a legacy (unscoped) client. */
@@ -339,8 +343,11 @@ export class StudioClient {
       }
       const cause = error instanceof Error ? error.cause : undefined
       const detail = cause instanceof Error ? ` (${cause.message})` : cause === undefined ? '' : ` (${String(cause)})`
+      const externalHint = !timedOut && this.externalMode
+        ? ` — external OpenWrite Studio at ${this.baseUrl} is unreachable; start Studio or switch openwrite-bridge to mode: managed`
+        : ''
       throw new StudioError(
-        `Studio request failed: ${error instanceof Error ? error.message : String(error)}${detail}`,
+        `Studio request failed: ${error instanceof Error ? error.message : String(error)}${detail}${externalHint}`,
         0, timedOut ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR',
       )
     }

@@ -98,6 +98,67 @@ export function sanitizeDiagnostic(message) {
         .replace(/((?:api[_-]?key|authorization|password|secret|token)\s*[:=]\s*)[^\s,;]+/gi, '$1[redacted]')
         .replace(/\b[a-f0-9]{32,}\b/gi, '[redacted]');
 }
+/** Bounded health probe timeout for an externally managed Studio server. */
+const EXTERNAL_PROBE_TIMEOUT_MS = 2_500;
+/**
+ * Probe an externally managed Studio server's `/api/health` endpoint so
+ * external mode reports real reachability rather than blindly claiming `ready`
+ * when `127.0.0.1:4567` (or a configured remote URL) refuses connections.
+ */
+export async function probeExternalBackend(baseUrl, authToken, timeoutMs = EXTERNAL_PROBE_TIMEOUT_MS) {
+    let safeOrigin = baseUrl;
+    try {
+        safeOrigin = sanitizeDiagnostic(new URL(baseUrl).origin);
+    }
+    catch {
+        safeOrigin = sanitizeDiagnostic(baseUrl);
+    }
+    try {
+        const target = new URL('/api/health', baseUrl.endsWith('/') ? baseUrl : baseUrl + '/');
+        const headers = {};
+        if (authToken !== undefined && authToken !== '')
+            headers['Authorization'] = `Bearer ${authToken}`;
+        const response = await fetch(target, { headers, signal: AbortSignal.timeout(timeoutMs) });
+        await response.body?.cancel().catch(() => { });
+        if (response.ok) {
+            return {
+                available: true,
+                status: { phase: 'ready', message: 'Using an external writing environment' },
+            };
+        }
+        if (response.status === 401 || response.status === 403) {
+            return {
+                available: false,
+                status: {
+                    phase: 'error',
+                    message: `External writing environment at ${safeOrigin} rejected authentication; check authToken in cordis.patch.yml`,
+                    error: sanitizeDiagnostic(`HTTP ${response.status} from ${safeOrigin}/api/health`),
+                },
+            };
+        }
+        return {
+            available: false,
+            status: {
+                phase: 'error',
+                message: `External writing environment at ${safeOrigin} failed health check (HTTP ${response.status})`,
+                error: sanitizeDiagnostic(`HTTP ${response.status} from ${safeOrigin}/api/health`),
+            },
+        };
+    }
+    catch (error) {
+        const cause = error instanceof Error ? error.cause : undefined;
+        const detail = cause instanceof Error ? ` (${cause.message})` : cause === undefined ? '' : ` (${String(cause)})`;
+        const summary = `${error instanceof Error ? error.message : String(error)}${detail}`;
+        return {
+            available: false,
+            status: {
+                phase: 'error',
+                message: `External writing environment at ${safeOrigin} is unreachable; start OpenWrite Studio or configure openwrite-bridge with mode: managed`,
+                error: sanitizeDiagnostic(summary),
+            },
+        };
+    }
+}
 /**
  * Drop bracketed IPv6 literals (e.g. `[::1]`) from a no_proxy value. DSH's
  * loopback bypass list is written for undici as well as generic consumers, but

@@ -1,4 +1,7 @@
-import type { BackendConnection } from './managed-runtime.js'
+import { probeExternalBackend, type BackendConnection, type ExternalBackendProbe } from './managed-runtime.js'
+import { mkdir } from 'node:fs/promises'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { isAbsolute, join, resolve, sep } from 'node:path'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -9,6 +12,27 @@ export const CONFIG_ROUTE = '/studio-panel/config.json'
 export const API_PROXY_ROUTE = '/studio-panel/api'
 export const EVENTS_ROUTE = '/studio-panel/events'
 export const INVALIDATION_ROUTE = '/studio-panel/invalidation.json'
+export const WORKSPACE_DIR_ROUTE = '/studio-panel/workspace-dir'
+
+const INVALID_DIR_SEGMENT_RE = /[\\/:*?"<>|]/
+
+/** Validate a single relative folder segment (platform category or project directory name). */
+function validateDirectorySegment(value: unknown, label: string, maxLength: number): string {
+  if (typeof value !== 'string') throw new StudioError(`${label} must be a string`, 400, 'INVALID_INPUT')
+  const trimmed = value.trim()
+  if (trimmed === '') throw new StudioError(`${label} cannot be empty`, 400, 'INVALID_INPUT')
+  if (trimmed.length > maxLength || /[\x00-\x1f]/.test(trimmed)) {
+    throw new StudioError(`${label} cannot contain control characters and must be at most ${maxLength} characters`, 400, 'INVALID_INPUT')
+  }
+  if (trimmed === '.' || trimmed === '..' || trimmed.includes('..') || INVALID_DIR_SEGMENT_RE.test(trimmed) || trimmed.endsWith('.')) {
+    throw new StudioError(`${label} must be a single safe directory name without separators or traversal`, 400, 'INVALID_INPUT')
+  }
+  return trimmed
+}
+
+function isFrameworkDirectory(root: string): boolean {
+  return existsSync(join(root, 'pyproject.toml')) && existsSync(join(root, 'tools', 'studio.py'))
+}
 
 const PROXY_TIMEOUT_MS = 60_000
 /** Cap for the best-effort upstream context_epoch read; never blocks a snapshot longer. */
@@ -278,6 +302,10 @@ export interface NovelDomainOptions {
   outputDir?: string
   authorizeRequest?: (headers: Record<string, string | string[] | undefined>) => number | undefined
   connect?: () => Promise<BackendConnection>
+  /** Explicit managed vs external mode; defaults to `connect !== undefined` for direct test callers. */
+  managed?: boolean
+  /** Health probe for external mode so `/studio-panel/config.json` reports live reachability. */
+  probeExternal?: () => Promise<ExternalBackendProbe>
   baseUrl: string
   timeoutMs: number
   /**
@@ -319,6 +347,8 @@ export class NovelDomainService extends Service {
   readonly client: StudioClient
   private readonly authorizeRequest: NovelDomainOptions['authorizeRequest']
   private readonly connect: (() => Promise<BackendConnection>) | undefined
+  private readonly managed: boolean
+  private readonly probeExternal: (() => Promise<ExternalBackendProbe>) | undefined
   readonly baseUrl: string
   private readonly resolveWorkspace: ((workspaceId: string) => string | undefined | null) | undefined
   /** Undelivered SSE bytes per stream, for backpressure (see notifyMutation). */
@@ -332,11 +362,14 @@ export class NovelDomainService extends Service {
     super(ctx, 'novelDomain')
     this.toolOptions = { timeoutMs: options.timeoutMs, ...(options.outputDir ? { outputDir: options.outputDir } : {}) }
     this.connect = options.connect
+    this.managed = options.managed ?? (options.connect !== undefined)
+    this.probeExternal = options.probeExternal
     this.authorizeRequest = options.authorizeRequest
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.resolveWorkspace = options.resolveWorkspace
     this.client = new StudioClient({
       connect: options.connect,
+      externalMode: !this.managed,
       baseUrl: this.baseUrl,
       timeoutMs: options.timeoutMs,
       onMutation: (path, context) => this.notifyMutation(path, context),
@@ -510,17 +543,21 @@ export class NovelDomainService extends Service {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' })
         // In managed mode `this.baseUrl` is only the configured default (often
         // the never-bound 127.0.0.1:4567); the real backend is the one `connect()`
-        // resolves. Report the live URL when there is one, and say so when the
-        // mode makes a static URL meaningless.
-        const managed = this.connect !== undefined
-        // Await the resolution so the route answers once, with the real URL.
+        // resolves. In external mode, probe `/api/health` so an unreachable
+        // server is reported as `available: false` instead of falsely healthy.
+        const managed = this.managed
         let studioUrl = this.baseUrl
         let available = true
-        if (this.connect !== undefined) {
+        if (managed && this.connect !== undefined) {
           try {
             const connection = await this.connect()
             if (connection !== undefined) studioUrl = connection.baseUrl
           } catch { available = false }
+        } else if (!managed) {
+          const probe = this.probeExternal
+            ? await this.probeExternal()
+            : await probeExternalBackend(this.baseUrl)
+          available = probe.available
         }
         res.end(JSON.stringify(available
           ? { studioUrl, managed }
@@ -630,6 +667,73 @@ export class NovelDomainService extends Service {
         res.write(`event: ready\ndata: ${JSON.stringify(ready)}\n\n`)
       },
     }), 'novel-domain: invalidation stream')
+    ctx.effect(() => register({
+      kind: 'exact',
+      path: WORKSPACE_DIR_ROUTE,
+      handler: async (req, res) => {
+        if (req.method !== 'POST' || headerValue(req, 'x-openwrite-studio') !== '1') {
+          sendJson(res, 405, { error: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' })
+          return
+        }
+        try {
+          const raw = await readBody(req)
+          if (raw.byteLength > 8 * 1024) {
+            sendJson(res, 413, { error: 'Request too large', code: 'PAYLOAD_TOO_LARGE' })
+            return
+          }
+          const payload = JSON.parse(raw.toString('utf8')) as Record<string, unknown>
+          const rawBase = typeof payload['basePath'] === 'string' ? payload['basePath'].trim() : ''
+          if (rawBase === '' || !isAbsolute(rawBase) || rawBase.split(/[\\/]/).includes('..')) {
+            sendJson(res, 400, { error: 'basePath must be an existing absolute directory without .. segments', code: 'WORKSPACE_ROOT_INVALID' })
+            return
+          }
+          let canonicalBase: string
+          try {
+            canonicalBase = realpathSync(rawBase)
+            if (!statSync(canonicalBase).isDirectory()) {
+              sendJson(res, 400, { error: 'basePath must be an existing directory', code: 'WORKSPACE_ROOT_INVALID' })
+              return
+            }
+          } catch {
+            sendJson(res, 400, { error: 'basePath does not exist or is not accessible', code: 'WORKSPACE_ROOT_INVALID' })
+            return
+          }
+          if (isFrameworkDirectory(canonicalBase)) {
+            sendJson(res, 403, { error: 'OpenWrite framework repository cannot store private novels', code: 'WORKSPACE_FRAMEWORK_ROOT' })
+            return
+          }
+          const rawPlatform = typeof payload['platform'] === 'string' ? payload['platform'].trim() : ''
+          const platform = rawPlatform === '' ? '' : validateDirectorySegment(rawPlatform, 'platform', 64)
+          const directoryName = validateDirectorySegment(payload['directoryName'], 'directoryName', 80)
+          const segments = platform === '' ? [directoryName] : [platform, directoryName]
+          const target = resolve(canonicalBase, ...segments)
+          const basePrefix = canonicalBase.endsWith(sep) ? canonicalBase : canonicalBase + sep
+          if (!target.startsWith(basePrefix)) {
+            sendJson(res, 400, { error: 'Target directory escapes selected base path', code: 'WORKSPACE_ROOT_INVALID' })
+            return
+          }
+          if (existsSync(target)) {
+            if (!statSync(target).isDirectory()) {
+              sendJson(res, 400, { error: 'Target path exists and is not a directory', code: 'WORKSPACE_ROOT_INVALID' })
+              return
+            }
+            if (existsSync(join(target, 'novel_config.yaml'))) {
+              sendJson(res, 409, { error: 'Target directory already contains an OpenWrite project', code: 'PROJECT_ALREADY_EXISTS' })
+              return
+            }
+          }
+          await mkdir(target, { recursive: true })
+          const canonicalTarget = realpathSync(target)
+          sendJson(res, 200, { path: canonicalTarget, platform, directoryName })
+        } catch (error: unknown) {
+          if (error instanceof StudioError) {
+            sendJson(res, error.status || 400, { error: error.message, code: error.code })
+            return
+          }
+          sendJson(res, 400, { error: error instanceof Error ? error.message : 'Invalid workspace directory request', code: 'INVALID_INPUT' })
+        }
+      },
+    }), 'novel-domain: workspace directory helper')
   }
 
   private createProxyHandler(lifetime: AbortSignal, responses: Set<ProxyResponse>): WebRouteHandler {

@@ -1,6 +1,6 @@
 # 写手上下文槽位参考
 
-本表对应候选 Core 5.8.33，来源提交 `da26d4bb1dd090d1aef3e2b04ad8539b422a2c99`。由捆绑 wheel 的 SECTION_SOURCES、保护规则和 shares 生成，共 20 个来源条目，包含兼容别名；不是每次写作都会装满这些槽位。
+本表对应候选 Core 5.8.34，来源提交 `932ae0bd81c45bd534240dba74d1cd8fb96323bc`。由捆绑 wheel 的 SECTION_SOURCES、保护规则和 shares 生成，共 20 个来源条目，包含兼容别名；不是每次写作都会装满这些槽位。
 
 ## 看本章实际用了什么
 

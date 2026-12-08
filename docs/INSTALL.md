@@ -149,9 +149,10 @@ Android 的原生依赖由宿主或作者编译、提供，插件不会尝试安
 
 ### External Studio
 
-Android / Termux（bionic）和未列入 runtime manifest 的 ARM Linux 无托管 Python/ONNX 产物。
-开发版对此返回 `RUNTIME_PLATFORM_UNSUPPORTED`（503），并提示配置外部 Studio；不再归类为网络故障。
-这项修复不包含 Android 原生运行时。无需 Studio 的文件工具仍可使用。
+macOS（Apple Silicon / Intel）、Linux（x86_64 / aarch64）与 Windows（x64）均已提供官方托管运行时；Android / Termux（bionic）等未列入 runtime manifest 的平台无托管 Python/ONNX 产物。
+托管模式在未列入 manifest 的平台返回 `RUNTIME_PLATFORM_UNSUPPORTED`（503），并提示配置自备 Python 或外部 Studio；无需 Studio 的文件工具仍可使用。
+
+使用 `mode: external` 时，插件会实时探测外部 Studio 的 `/api/health` 接口：当外部服务端未启动、端口拒绝连接或 `authToken` 不匹配时，「设置 → OpenWrite → 环境」与脱敏诊断会明确报告不可达错误并提供重试按钮，不再误报 `ready`。
 
 在受支持的电脑上运行 Studio，通过私有网络或 SSH 隧道连接，在 dsh 当前 profile 的
 `cordis.patch.yml` 中修改已有 `openwrite-bridge` 行的配置（不要另加同 ID 的行）：
