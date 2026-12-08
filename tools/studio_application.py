@@ -711,6 +711,8 @@ class StudioApplication:
         }
 
     def initialize_project(self, payload: dict[str, Any]) -> dict[str, Any]:
+        from tools.project_metadata import normalize_platform_category
+
         raw_target = str(payload.get("project_path") or "").strip()
         novel_id = str(payload.get("novel_id") or "").strip()
         title = str(payload.get("title") or "").strip()
@@ -718,6 +720,10 @@ class StudioApplication:
             raise StudioError("小说 ID 需为 2-64 位字母、数字、横线或下划线")
         if not title or len(title) > 120:
             raise StudioError("书名不能为空且不能超过 120 字")
+        try:
+            platform = normalize_platform_category(payload.get("platform", ""))
+        except ValueError as exc:
+            raise StudioError(str(exc), HTTPStatus.BAD_REQUEST) from exc
         if raw_target:
             target_path = Path(raw_target).expanduser()
             target = (
@@ -726,7 +732,7 @@ class StudioApplication:
                 else (self.launch_root / target_path).resolve()
             )
         elif is_framework_root(self.launch_root):
-            target = self._default_project_directory(title, novel_id)
+            target = self._default_project_directory(title, novel_id, platform=platform)
         else:
             target = self.project_root
         self._debug_event(
@@ -734,6 +740,7 @@ class StudioApplication:
             target=str(target),
             novel_id=payload.get("novel_id"),
             title=payload.get("title"),
+            platform=platform,
         )
         if self.initialized and target == self.project_root:
             raise StudioError("当前目录已经是小说项目", HTTPStatus.CONFLICT)
@@ -751,6 +758,7 @@ class StudioApplication:
             NovelApplicationService.initialize(
                 target, novel_id, title, template=template,
                 author=payload.get("author", ""), language=payload.get("language", "zh-CN"),
+                platform=platform,
             )
         except NovelServiceError as exc:
             raise self._translate_service_error(exc) from exc
@@ -761,12 +769,16 @@ class StudioApplication:
             target=str(target),
             novel_id=novel_id,
             template=template,
+            platform=platform,
         )
         return self.workspace()
 
-    def _default_project_directory(self, title: str, novel_id: str) -> Path:
+    def _default_project_directory(self, title: str, novel_id: str, *, platform: str = "") -> Path:
         slug = re.sub(r"[^\w\u4e00-\u9fff]+", "_", title.lower()).strip("_")
-        return (self.launch_root.parent / "OpenWriteNovels" / (slug[:64] or novel_id)).resolve()
+        base = self.launch_root.parent / "OpenWriteNovels"
+        if platform:
+            return (base / platform / (slug[:64] or novel_id)).resolve()
+        return (base / (slug[:64] or novel_id)).resolve()
 
     def list_projects(self) -> list[dict[str, Any]]:
         if self._project_registry is not None:
@@ -869,7 +881,7 @@ class StudioApplication:
                 not self.initialized and is_framework_root(self.project_root)
             ),
             "recent": recent,
-            "metadata": {key: str(metadata_config.get(key) or ("zh-CN" if key == "language" else "")) for key in ("title", "author", "language")},
+            "metadata": {key: str(metadata_config.get(key) or ("zh-CN" if key == "language" else "")) for key in ("title", "author", "language", "platform")},
             "metadata_revision": RevisionService.fingerprint(metadata_text) if self.initialized else "",
             "config_revision": RevisionService.fingerprint(self.config_path.read_text(encoding="utf-8")) if self.initialized else "",
             "writing_targets": normalize_writing_targets(
@@ -2359,8 +2371,8 @@ class StudioApplication:
         from tools.project_metadata import normalize_project_metadata
 
         self.require_project()
-        if set(payload) - {"title", "author", "language", "expected_revision"}:
-            raise StudioError("只允许修改书名、作者和语言", HTTPStatus.BAD_REQUEST)
+        if set(payload) - {"title", "author", "language", "platform", "expected_revision"}:
+            raise StudioError("只允许修改书名、作者、语言和平台类别", HTTPStatus.BAD_REQUEST)
         try:
             changes = normalize_project_metadata(payload)
         except ValueError as exc:

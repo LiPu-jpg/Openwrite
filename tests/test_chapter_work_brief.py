@@ -389,3 +389,46 @@ def test_project_roots_are_strictly_isolated(tmp_path: Path) -> None:
     assert {item["task_id"] for item in brief_a["tasks"]}.isdisjoint(
         {item["task_id"] for item in brief_b["tasks"]}
     )
+
+
+def test_prewriting_brief_resolves_planned_unwritten_chapter_on_initialized_project(
+    tmp_path: Path,
+) -> None:
+    import pytest
+    from tools.chapter_work_brief import ChapterWorkBriefError
+
+    root_default = tmp_path / "default_proj"
+    init_project(root_default, "demo", "测试书")
+    _dag(
+        root_default,
+        {
+            "plant_ch1": _node(
+                status="计划",
+                planned=True,
+                created_at="ch_001",
+                target_chapter="ch_005",
+            ),
+        },
+    )
+
+    brief = ChapterWorkBriefService(root_default, "demo").get("ch_001")
+    assert brief["schema_version"] == "openwrite.chapter-work-brief.v1"
+    assert brief["chapter_id"] == "ch_001"
+    assert brief["manuscript"]["save_status"] == "not_started"
+    assert brief["manuscript"]["path"] == ""
+    assert brief["manuscript"]["writing_units"] == 0
+    assert brief["target"]["writing_units"] == 3000
+    assert brief["target"]["actual_units"] == 0
+    assert brief["target"]["remaining_units"] == 3000
+    assert [item["id"] for item in brief["foreshadowing"]["to_plant"]] == ["plant_ch1"]
+
+    root_demo = tmp_path / "demo_short_proj"
+    init_project(root_demo, "demo", "短篇示范", template="demo_short")
+    demo_brief = ChapterWorkBriefService(root_demo, "demo").get("ch_001")
+    assert demo_brief["manuscript"]["save_status"] == "not_started"
+    assert "第一章" in demo_brief["manuscript"]["title"]
+    assert demo_brief["target"]["writing_units"] == 3000
+
+    with pytest.raises(ChapterWorkBriefError) as missing:
+        ChapterWorkBriefService(root_default, "demo").get("ch_999")
+    assert missing.value.code == "CHAPTER_NOT_FOUND"

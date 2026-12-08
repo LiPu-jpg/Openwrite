@@ -45,6 +45,7 @@ def init_project(
     template: str = "default",
     author: str = "",
     language: str = "zh-CN",
+    platform: str = "",
 ):
     """Validate and initialize a project with best-effort failure rollback."""
     root = Path(project_root)
@@ -70,7 +71,7 @@ def init_project(
 
     snapshot = _initialization_snapshot(root, clean_id)
     try:
-        result = _init_project_impl(root, clean_id, title, template=template, author=author, language=language)
+        result = _init_project_impl(root, clean_id, title, template=template, author=author, language=language, platform=platform)
         from tools.project_registry import initialize_content_git
 
         initialize_content_git(root)
@@ -187,6 +188,7 @@ def _init_project_impl(
     template: str = "default",
     author: str = "",
     language: str = "zh-CN",
+    platform: str = "",
 ):
     """初始化小说项目
 
@@ -229,7 +231,9 @@ def _init_project_impl(
     if not config_path.exists():
         from tools.project_metadata import normalize_project_metadata
 
-        metadata = normalize_project_metadata({"title": title or "", "author": author, "language": language})
+        metadata = normalize_project_metadata({"title": title or "", "author": author, "language": language, "platform": platform})
+        if not metadata.get("platform"):
+            metadata.pop("platform", None)
         config_content = yaml.safe_dump({
             "novel_id": novel_id,
             **metadata,

@@ -78,3 +78,39 @@ def test_metadata_http_requires_auth_and_a_current_revision(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_platform_category_metadata_and_default_directory_layout(tmp_path):
+    root = tmp_path / "novel"
+    init_project(root, "demo", "雾城", platform="番茄")
+    config = yaml.safe_load((root / "novel_config.yaml").read_text(encoding="utf-8"))
+    assert config["platform"] == "番茄"
+
+    app = StudioApplication(
+        root,
+        project_registry=ProjectRegistry(tmp_path / "registry.yaml", allow_ephemeral=True),
+    )
+    payload = app._project_payload()
+    assert payload["metadata"]["platform"] == "番茄"
+
+    # Default project directory groups novels as OpenWriteNovels/<platform>/<slug>
+    with_platform = app._default_project_directory("雾城记", "demo", platform="起点")
+    without_platform = app._default_project_directory("雾城记", "demo")
+    assert with_platform.parent.name == "起点"
+    assert with_platform.parent.parent.name == "OpenWriteNovels"
+    assert without_platform.parent.name == "OpenWriteNovels"
+
+    # Editable via update_project_metadata with optimistic concurrency
+    updated = app.update_project_metadata(
+        {"platform": "晋江", "expected_revision": payload["metadata_revision"]}
+    )
+    assert updated["metadata"]["platform"] == "晋江"
+
+    # Path traversal or separator characters are rejected
+    for bad in ("../escape", "a/b", "a\\b", "foo:bar", ".", "..", "bad."):
+        with pytest.raises(StudioError):
+            app.update_project_metadata(
+                {"platform": bad, "expected_revision": updated["metadata_revision"]}
+            )
+        with pytest.raises(ValueError):
+            init_project(tmp_path / "bad_proj", "demo2", "测试", platform=bad)

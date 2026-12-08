@@ -81,28 +81,43 @@ class ChapterWorkBriefService:
         document_id: str | None = None,
         recent_limit: int = 20,
     ) -> dict[str, Any]:
-        """Return a fresh brief for exactly one canonical manuscript file."""
+        """Return a fresh brief for one manuscript or planned outline chapter."""
         clean_id = self._chapter_id(chapter_id)
-        path = self._chapter_path(clean_id)
-        try:
-            content = path.read_bytes().decode("utf-8")
-        except (OSError, UnicodeError) as exc:
-            raise ChapterWorkBriefError(
-                f"章节无法读取: {clean_id}", code="CHAPTER_UNREADABLE"
-            ) from exc
+        path, planned = self._resolve_chapter_source(clean_id)
+        if path is not None:
+            try:
+                content = path.read_bytes().decode("utf-8")
+            except (OSError, UnicodeError) as exc:
+                raise ChapterWorkBriefError(
+                    f"章节无法读取: {clean_id}", code="CHAPTER_UNREADABLE"
+                ) from exc
 
-        current_revision = self._text_revision(content)
-        writing_units = count_writing_units(content)
-        manuscript = {
-            "path": path.relative_to(self.novel_root).as_posix(),
-            "title": self._title(content, clean_id),
-            "save_status": "saved_empty" if not content.strip() else "saved",
-            "current_revision": current_revision,
-            "sha256": current_revision.removeprefix("sha256:"),
-            "writing_units": writing_units,
-            "bytes": len(content.encode("utf-8")),
-            "modified_at": self._mtime(path),
-        }
+            current_revision = self._text_revision(content)
+            writing_units = count_writing_units(content)
+            manuscript = {
+                "path": path.relative_to(self.novel_root).as_posix(),
+                "title": self._title(content, clean_id),
+                "save_status": "saved_empty" if not content.strip() else "saved",
+                "current_revision": current_revision,
+                "sha256": current_revision.removeprefix("sha256:"),
+                "writing_units": writing_units,
+                "bytes": len(content.encode("utf-8")),
+                "modified_at": self._mtime(path),
+            }
+        else:
+            current_revision = ""
+            writing_units = 0
+            planned_title = str((planned or {}).get("title") or "").strip() or clean_id
+            manuscript = {
+                "path": "",
+                "title": planned_title,
+                "save_status": "not_started",
+                "current_revision": "",
+                "sha256": "",
+                "writing_units": 0,
+                "bytes": 0,
+                "modified_at": "",
+            }
         acceptance = self._acceptance(clean_id)
         review = self._review(clean_id, current_revision)
         revisions = RevisionStore(self.project_root, self.novel_id).list(
@@ -173,22 +188,80 @@ class ChapterWorkBriefService:
             ],
         }
 
-    def _chapter_path(self, chapter_id: str) -> Path:
+    def _resolve_chapter_source(
+        self, chapter_id: str
+    ) -> tuple[Path | None, dict[str, Any] | None]:
         manuscript_root = self.novel_root / "data" / "manuscript"
         matches = [
             path
             for path in manuscript_root.rglob(f"{chapter_id}.md")
             if path.is_file() and path.stem == chapter_id
         ] if manuscript_root.is_dir() else []
-        if not matches:
-            raise ChapterWorkBriefError(
-                f"章节不存在: {chapter_id}", code="CHAPTER_NOT_FOUND"
-            )
-        if len(matches) != 1:
+        if len(matches) > 1:
             raise ChapterWorkBriefError(
                 f"章节 ID 重复: {chapter_id}", code="DUPLICATE_CHAPTER_ID"
             )
-        return matches[0]
+        if len(matches) == 1:
+            return matches[0], None
+        planned = self._planned_chapter(chapter_id)
+        if planned is not None:
+            return None, planned
+        raise ChapterWorkBriefError(
+            f"章节不存在: {chapter_id}", code="CHAPTER_NOT_FOUND"
+        )
+
+    def _planned_chapter(self, chapter_id: str) -> dict[str, Any] | None:
+        config = self._yaml_mapping(self.project_root / "novel_config.yaml")
+        targets = normalize_writing_targets(config.get("writing_targets"))
+        structure = build_outline_structure(
+            self.novel_root,
+            chapter_id=chapter_id,
+            writing_targets=targets,
+        )
+        for node in self._outline_nodes(structure.get("roots")):
+            if node.get("kind") == "chapter" and node.get("id") == chapter_id:
+                return {"title": str(node.get("title") or chapter_id)}
+        hierarchy = self._yaml_mapping(self.novel_root / "data" / "hierarchy.yaml")
+        chapters = hierarchy.get("chapters")
+        if isinstance(chapters, Mapping) and chapter_id in chapters:
+            entry = chapters.get(chapter_id)
+            title = str(entry.get("title") or "") if isinstance(entry, Mapping) else ""
+            return {"title": title or chapter_id}
+        if isinstance(chapters, list):
+            for entry in chapters:
+                if isinstance(entry, Mapping) and str(entry.get("id") or "") == chapter_id:
+                    return {"title": str(entry.get("title") or chapter_id)}
+        target_num = self._optional_chapter_number(chapter_id)
+        if target_num is not None:
+            for arc in hierarchy.get("arcs") if isinstance(hierarchy.get("arcs"), list) else []:
+                if not isinstance(arc, Mapping):
+                    continue
+                span = str(arc.get("chapters") or arc.get("chapter_range") or "")
+                range_match = re.search(r"ch_(\d+)\s*[-–—~]\s*ch_(\d+)", span)
+                if range_match:
+                    start_num, end_num = int(range_match.group(1)), int(range_match.group(2))
+                    if start_num <= target_num <= end_num:
+                        return {"title": chapter_id}
+            outline_path = self.novel_root / "src" / "outline.md"
+            if outline_path.is_file():
+                try:
+                    outline_text = outline_path.read_text(encoding="utf-8")
+                except OSError:
+                    outline_text = ""
+                for start_raw, end_raw in re.findall(r"ch_(\d+)\s*[-–—~]\s*ch_(\d+)", outline_text):
+                    if int(start_raw) <= target_num <= int(end_raw):
+                        return {"title": chapter_id}
+        if str(config.get("current_chapter") or "").strip() == chapter_id:
+            return {"title": chapter_id}
+        return None
+
+    def _chapter_path(self, chapter_id: str) -> Path:
+        path, _ = self._resolve_chapter_source(chapter_id)
+        if path is None:
+            raise ChapterWorkBriefError(
+                f"章节不存在: {chapter_id}", code="CHAPTER_NOT_FOUND"
+            )
+        return path
 
     def _acceptance(self, chapter_id: str) -> dict[str, Any]:
         surface = ManuscriptAcceptanceService(
