@@ -139,7 +139,7 @@ jobs:
         run: |
           EXPECTED_SHA=$(awk -v f="dsh-openwrite-${VERSION}.tgz" '$2 == f || $2 == "*" f { print $1; exit }' release-assets/SHA256SUMS)
           TARBALL_URL="https://registry.npmjs.org/dsh-openwrite/-/dsh-openwrite-${VERSION}.tgz"
-          for attempt in 1 2 3 4 5 6; do
+          for attempt in $(seq 1 30); do
             if curl -fsSL "$TARBALL_URL" -o published.tgz; then
               PUB_SHA=$(sha256sum published.tgz | awk '{print $1}')
               if [ "$PUB_SHA" = "$EXPECTED_SHA" ]; then
@@ -150,8 +150,8 @@ jobs:
               echo "::error::Published tarball SHA-256 mismatch: expected $EXPECTED_SHA, got $PUB_SHA"
               exit 1
             fi
-            echo "Waiting for npm registry propagation (attempt $attempt)..."
-            sleep 10
+            echo "Waiting for npm registry async processing/propagation (attempt $attempt/30)..."
+            sleep 15
           done
           echo "::error::Could not fetch $TARBALL_URL after publish"
           exit 1
