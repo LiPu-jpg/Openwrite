@@ -77,6 +77,10 @@ _ACTIVE_SEARCH_PROFILE: ContextVar[dict[str, Any] | None] = ContextVar(
     "openwrite_active_search_model_profile",
     default=None,
 )
+_ACTIVE_PROFILE_STORE: ContextVar[ModelProfileStore | None] = ContextVar(
+    "openwrite_active_model_profile_store",
+    default=None,
+)
 
 
 class ModelProfileError(RuntimeError):
@@ -1355,14 +1359,27 @@ def activate_model_profile(
     profile: dict[str, Any],
     *,
     search_profile: dict[str, Any] | None = None,
+    profile_store: ModelProfileStore | None = None,
 ) -> Iterator[dict[str, Any]]:
     token = _ACTIVE_PROFILE.set(dict(profile))
     search_token = _ACTIVE_SEARCH_PROFILE.set(dict(search_profile) if search_profile else None)
+    store_token = _ACTIVE_PROFILE_STORE.set(profile_store) if profile_store is not None else None
     try:
         yield profile
     finally:
+        if store_token is not None:
+            _ACTIVE_PROFILE_STORE.reset(store_token)
         _ACTIVE_SEARCH_PROFILE.reset(search_token)
         _ACTIVE_PROFILE.reset(token)
+
+
+@contextmanager
+def activate_model_profile_store(store: ModelProfileStore) -> Iterator[ModelProfileStore]:
+    token = _ACTIVE_PROFILE_STORE.set(store)
+    try:
+        yield store
+    finally:
+        _ACTIVE_PROFILE_STORE.reset(token)
 
 
 def active_model_profile() -> dict[str, Any] | None:
@@ -1373,3 +1390,7 @@ def active_model_profile() -> dict[str, Any] | None:
 def active_search_model_profile() -> dict[str, Any] | None:
     profile = _ACTIVE_SEARCH_PROFILE.get()
     return dict(profile) if profile else None
+
+
+def active_model_profile_store() -> ModelProfileStore | None:
+    return _ACTIVE_PROFILE_STORE.get()

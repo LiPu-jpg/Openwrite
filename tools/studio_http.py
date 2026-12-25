@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -10,6 +11,8 @@ from dataclasses import dataclass
 from http import HTTPStatus
 import hmac
 from tools.version import __version__ as CORE_VERSION
+
+logger = logging.getLogger("tools.studio_http")
 
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -754,6 +757,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 )
                 self.send_response(HTTPStatus.OK)
                 self._security_headers()
+                self.send_header("Connection", "close")
                 self.send_header("Content-Type", mime)
                 self.send_header(
                     "Content-Disposition",
@@ -812,6 +816,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 )
                 self.send_response(HTTPStatus.OK)
                 self._security_headers()
+                self.send_header("Connection", "close")
                 self.send_header("Content-Type", mime)
                 self.send_header(
                     "Content-Disposition",
@@ -844,6 +849,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
                 filename, content, mime = self.app.asset_package_download(selections)
                 self.send_response(HTTPStatus.OK)
                 self._security_headers()
+                self.send_header("Connection", "close")
                 self.send_header("Content-Type", mime)
                 self.send_header(
                     "Content-Disposition",
@@ -988,6 +994,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.METHOD_NOT_ALLOWED)
         self._security_headers()
+        self.send_header("Connection", "close")
         self.end_headers()
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -999,6 +1006,22 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         self._json(studio_error_payload(error, self.request_id), status=error.status)
 
     def _handle_internal_error(self, error: Exception) -> None:
+        route = urlparse(self.path).path
+        self.log_message(
+            "internal_error %s %s request_id=%s error=%s",
+            self.command,
+            route,
+            self.request_id,
+            error.__class__.__name__,
+        )
+        logger.warning(
+            "Unhandled error during %s %s (request_id=%s): %s",
+            self.command,
+            route,
+            self.request_id,
+            error.__class__.__name__,
+            exc_info=True,
+        )
         self._debug_http_error(
             HTTPStatus.INTERNAL_SERVER_ERROR,
             error.__class__.__name__,
@@ -1035,6 +1058,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         content = path.read_bytes()
         self.send_response(HTTPStatus.OK)
         self._security_headers()
+        self.send_header("Connection", "close")
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
@@ -1048,6 +1072,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         content = path.read_bytes()
         self.send_response(HTTPStatus.OK)
         self._security_headers()
+        self.send_header("Connection", "close")
         self.send_header("Content-Type", "image/svg+xml")
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
@@ -1113,6 +1138,10 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
         self.send_response(status)
         self._security_headers()
+        # SimpleHTTPRequestHandler uses HTTP/1.0 and closes sockets after each
+        # response; advertise Connection: close explicitly so HTTP/1.1 pools
+        # (such as Node.js undici) never reuse a half-closed socket (#190).
+        self.send_header("Connection", "close")
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("X-OpenWrite-Instance-Id", str(getattr(self.server, "instance_id", "")))
         self.send_header("X-OpenWrite-Project-Path", quote(str(self.app.project_root.resolve()), safe=""))
@@ -1132,6 +1161,23 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
 class OpenWriteStudioServer(ThreadingHTTPServer):
     app: Any
     workspace_manager: Any
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 64
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        import sys
+
+        _, exc_value, _ = sys.exc_info()
+        if isinstance(exc_value, (BrokenPipeError, ConnectionAbortedError, ConnectionResetError)):
+            logger.debug("Client disconnected early from %s: %s", client_address, exc_value)
+            return
+        logger.warning(
+            "Studio HTTP server error for %s: %s",
+            client_address,
+            exc_value.__class__.__name__ if exc_value is not None else "unknown",
+            exc_info=True,
+        )
 
 
 def health_payload() -> dict[str, Any]:

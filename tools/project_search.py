@@ -168,11 +168,16 @@ class LightRAGConfiguration:
     llm_workspace_id: str = ""
 
     @classmethod
-    def from_runtime(cls) -> LightRAGConfiguration:
+    def from_runtime(
+        cls,
+        *,
+        model_profile_store: Any | None = None,
+    ) -> LightRAGConfiguration:
         from tools.llm.client import LLMConfig
         from tools.model_profiles import (
             ModelProfileStore,
             active_model_profile,
+            active_model_profile_store,
             active_search_model_profile,
         )
 
@@ -210,7 +215,8 @@ class LightRAGConfiguration:
             )
 
         try:
-            embedding = ModelProfileStore().resolve_embedding()
+            store = model_profile_store or active_model_profile_store() or ModelProfileStore()
+            embedding = store.resolve_embedding()
             embedding_provider = normalize_embedding_provider(embedding.get("provider"))
         except Exception as exc:
             raise SearchConfigurationError(str(exc)) from exc
@@ -310,9 +316,12 @@ class LightRAGSearchBackend:
         novel_root: Path,
         *,
         configuration: LightRAGConfiguration | None = None,
+        model_profile_store: Any | None = None,
     ) -> None:
         self.novel_root = Path(novel_root).resolve()
-        self.configuration = configuration or LightRAGConfiguration.from_runtime()
+        self.configuration = configuration or LightRAGConfiguration.from_runtime(
+            model_profile_store=model_profile_store
+        )
         self.working_dir = self.novel_root / ".openwrite" / "lightrag"
         self.workspace = self.configuration.workspace
         self.manifest_path = (
@@ -376,7 +385,7 @@ class LightRAGSearchBackend:
                 )
             finally:
                 if initialized:
-                    await rag.finalize_storages()
+                    await self._finalize_rag(rag)
 
     async def _refresh(self, documents: list[IndexedDocument]) -> BackendSearchResult:
         with _IndexUpdateLock(self.lock_path):
@@ -393,7 +402,16 @@ class LightRAGSearchBackend:
                 )
             finally:
                 if initialized:
-                    await rag.finalize_storages()
+                    await self._finalize_rag(rag)
+
+    @staticmethod
+    async def _finalize_rag(rag: Any, *, timeout_seconds: float = 15.0) -> None:
+        try:
+            await asyncio.wait_for(rag.finalize_storages(), timeout=timeout_seconds)
+        except Exception:
+            # Finalization errors (e.g. partial vdb after a worker timeout)
+            # must never mask the primary failure or stall lock release (#192).
+            logger.warning("LightRAG storage finalization failed", exc_info=True)
 
     def _create_rag(self) -> Any:
         config = self.configuration
@@ -805,10 +823,18 @@ class ProjectSearchIndex:
         novel_root: Path,
         *,
         backend_factory: Callable[[Path], SearchBackend] | None = None,
+        model_profile_store: Any | None = None,
     ) -> None:
         self.novel_root = Path(novel_root).resolve()
         self.index_path = self.novel_root / ".openwrite" / "lightrag"
-        self._backend_factory = backend_factory or LightRAGSearchBackend
+        self._model_profile_store = model_profile_store
+        if backend_factory is not None:
+            self._backend_factory = backend_factory
+        else:
+            self._backend_factory = lambda root: LightRAGSearchBackend(
+                root,
+                model_profile_store=self._model_profile_store,
+            )
 
     def search(
         self,
@@ -1451,18 +1477,76 @@ def _bounded_env_int(
     return parsed
 
 
-def _run_async(factory: Callable[[], Coroutine[Any, Any, T]]) -> T:
+def _run_coro_bounded(
+    factory: Callable[[], Coroutine[Any, Any, T]],
+    *,
+    shutdown_timeout_seconds: float = 5.0,
+) -> T:
+    """Execute one coroutine on an isolated event loop with bounded teardown.
+
+    ``asyncio.run`` blocks indefinitely in ``shutdown_default_executor()`` if a
+    timed-out ``asyncio.to_thread`` worker (such as a hung model download) is
+    still running, which kept ``_LIGHTRAG_RUNTIME_LOCK`` locked until process
+    restart (#192). Bounding executor teardown guarantees prompt lock release.
+    """
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        return loop.run_until_complete(factory())
+    finally:
+        try:
+            pending = [task for task in asyncio.all_tasks(loop) if not task.done()]
+            for task in pending:
+                task.cancel()
+            if pending:
+                try:
+                    loop.run_until_complete(
+                        asyncio.wait_for(
+                            asyncio.gather(*pending, return_exceptions=True),
+                            timeout=shutdown_timeout_seconds,
+                        )
+                    )
+                except asyncio.TimeoutError:
+                    logger.warning("Timed out waiting for %d LightRAG tasks to cancel", len(pending))
+            try:
+                loop.run_until_complete(
+                    asyncio.wait_for(loop.shutdown_asyncgens(), timeout=shutdown_timeout_seconds)
+                )
+            except Exception:
+                logger.warning("Timed out shutting down LightRAG async generators", exc_info=True)
+            try:
+                loop.run_until_complete(
+                    asyncio.wait_for(
+                        loop.shutdown_default_executor(), timeout=shutdown_timeout_seconds
+                    )
+                )
+            except Exception:
+                logger.warning(
+                    "Timed out waiting for LightRAG background executor threads; releasing lock"
+                )
+        finally:
+            asyncio.set_event_loop(None)
+            loop.close()
+
+
+def _run_async(
+    factory: Callable[[], Coroutine[Any, Any, T]],
+    *,
+    shutdown_timeout_seconds: float = 5.0,
+) -> T:
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(factory())
+        return _run_coro_bounded(factory, shutdown_timeout_seconds=shutdown_timeout_seconds)
 
     result: list[T] = []
     errors: list[BaseException] = []
 
     def runner() -> None:
         try:
-            result.append(asyncio.run(factory()))
+            result.append(
+                _run_coro_bounded(factory, shutdown_timeout_seconds=shutdown_timeout_seconds)
+            )
         except BaseException as exc:  # pragma: no cover - exercised only inside async hosts
             errors.append(exc)
 

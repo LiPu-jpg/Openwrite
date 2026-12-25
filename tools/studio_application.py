@@ -15,7 +15,6 @@ import uuid
 import webbrowser
 from collections import deque
 from collections.abc import Callable
-from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import datetime, timezone
 from functools import partial
@@ -50,6 +49,7 @@ from tools.model_profiles import (
     ModelProfileError,
     ModelProfileStore,
     activate_model_profile,
+    activate_model_profile_store,
 )
 from tools.mutation_summary import (
     MISSING_VALUE,
@@ -3034,10 +3034,11 @@ class StudioApplication:
             pass
         primary_profile = profile or search_profile
         if not primary_profile:
-            return nullcontext()
+            return activate_model_profile_store(self._model_profile_store)
         return activate_model_profile(
             primary_profile,
             search_profile=search_profile,
+            profile_store=self._model_profile_store,
         )
 
     @staticmethod
@@ -3567,7 +3568,10 @@ class StudioApplication:
                 injected_executor=ProjectSearchIndex,
             )
             with self._model_context(profile):
-                return ProjectSearchIndex(self.novel_root).search(
+                return ProjectSearchIndex(
+                    self.novel_root,
+                    model_profile_store=self._model_profile_store,
+                ).search(
                     query,
                     scope=scope,
                     limit=limit,

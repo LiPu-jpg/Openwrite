@@ -59,3 +59,27 @@ def test_managed_preferences_ignore_default_machine_store(tmp_path, monkeypatch)
     finally:
         server.workspace_manager.shutdown(wait=True)
         server.server_close()
+
+
+def test_managed_server_sends_connection_close_and_hardens_socket_server(tmp_path):
+    """Issue #190: HTTP/1.0 server must advertise Connection: close so pools do not reuse sockets."""
+    token = secrets.token_hex(32)
+    server = create_managed_server(tmp_path, token)
+    assert server.daemon_threads is True
+    assert server.allow_reuse_address is True
+    assert server.request_queue_size >= 64
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        with urlopen(
+            Request(base + "/api/health", headers={"Authorization": f"Bearer {token}"}),
+            timeout=5,
+        ) as response:
+            assert response.headers.get("Connection", "").lower() == "close"
+            assert json.load(response)["ok"] is True
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.workspace_manager.shutdown(wait=True)
+        server.server_close()

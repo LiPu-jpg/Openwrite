@@ -73,3 +73,18 @@ def test_local_embedding_routes_query_and_document_context(monkeypatch):
         ("query", ["寻找旧线索"]),
         ("document", ["很久以前埋下的线索"]),
     ]
+
+
+def test_local_embedding_daemon_thread_propagates_errors(monkeypatch):
+    import asyncio
+    import pytest
+
+    async def boom() -> None:
+        await embedding_runtime._run_in_daemon_thread(
+            lambda: (_ for _ in ()).throw(ValueError("local model download failed")),
+            timeout_seconds=5.0,
+            timeout_message="timed out",
+        )
+
+    with pytest.raises(ValueError, match="local model download failed"):
+        asyncio.run(boom())

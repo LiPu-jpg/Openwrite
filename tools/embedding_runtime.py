@@ -106,6 +106,58 @@ class _LocalModelHandle:
 
 _LOCAL_MODELS: dict[tuple[str, str], _LocalModelHandle] = {}
 _LOCAL_MODELS_LOCK = threading.Lock()
+_LOCAL_MODEL_LOAD_LOCKS: dict[tuple[str, str], threading.Lock] = {}
+
+
+def _load_lock_for(cache_key: tuple[str, str]) -> threading.Lock:
+    with _LOCAL_MODELS_LOCK:
+        lock = _LOCAL_MODEL_LOAD_LOCKS.get(cache_key)
+        if lock is None:
+            lock = threading.Lock()
+            _LOCAL_MODEL_LOAD_LOCKS[cache_key] = lock
+        return lock
+
+
+async def _run_in_daemon_thread(
+    fn: Any,
+    *args: Any,
+    timeout_seconds: float,
+    timeout_message: str,
+) -> Any:
+    """Run blocking work on a daemon thread with a hard wait budget.
+
+    Unlike ``asyncio.to_thread``, a wedged call (for example an offline local
+    model download) cannot wedge ``loop.shutdown_default_executor()`` on exit.
+    """
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future[Any] = loop.create_future()
+
+    def worker() -> None:
+        try:
+            value = fn(*args)
+        except BaseException as exc:
+            err = exc
+            if not loop.is_closed():
+                try:
+                    loop.call_soon_threadsafe(
+                        lambda captured=err: None if future.done() else future.set_exception(captured)
+                    )
+                except RuntimeError:
+                    pass
+            return
+        if not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(
+                    lambda captured=value: None if future.done() else future.set_result(captured)
+                )
+            except RuntimeError:
+                pass
+
+    threading.Thread(target=worker, daemon=True, name="openwrite-embed-local").start()
+    try:
+        return await asyncio.wait_for(future, timeout=max(5.0, float(timeout_seconds)))
+    except asyncio.TimeoutError as exc:
+        raise EmbeddingRuntimeError(timeout_message) from exc
 
 
 class EmbeddingRuntime:
@@ -123,7 +175,13 @@ class EmbeddingRuntime:
                 raise EmbeddingRuntimeError("缺少 numpy，无法生成向量") from exc
             return np.empty((0, self.settings.dimension), dtype=np.float32)
         if self.settings.provider == "local":
-            return await asyncio.to_thread(self._embed_local, clean, context)
+            return await _run_in_daemon_thread(
+                self._embed_local,
+                clean,
+                context,
+                timeout_seconds=max(10, int(self.settings.timeout_seconds)),
+                timeout_message=f"本地 Embedding 模型 {self.settings.model} 响应超时",
+            )
         return await self._embed_openai(clean)
 
     async def probe(self) -> dict[str, Any]:
@@ -197,17 +255,23 @@ class EmbeddingRuntime:
         cache_key = (self.settings.model, str(Path(cache_dir).expanduser()) if cache_dir else "")
         with _LOCAL_MODELS_LOCK:
             handle = _LOCAL_MODELS.get(cache_key)
-            if handle is None:
-                kwargs: dict[str, Any] = {"model_name": self.settings.model}
-                if cache_dir:
-                    kwargs["cache_dir"] = str(Path(cache_dir).expanduser())
-                try:
-                    handle = _LocalModelHandle(TextEmbedding(**kwargs))
-                except Exception as exc:
-                    raise EmbeddingRuntimeError(
-                        f"无法加载本地 Embedding 模型 {self.settings.model}: {type(exc).__name__}"
-                    ) from exc
-                _LOCAL_MODELS[cache_key] = handle
+        if handle is None:
+            key_lock = _load_lock_for(cache_key)
+            with key_lock:
+                with _LOCAL_MODELS_LOCK:
+                    handle = _LOCAL_MODELS.get(cache_key)
+                if handle is None:
+                    kwargs: dict[str, Any] = {"model_name": self.settings.model}
+                    if cache_dir:
+                        kwargs["cache_dir"] = str(Path(cache_dir).expanduser())
+                    try:
+                        handle = _LocalModelHandle(TextEmbedding(**kwargs))
+                    except Exception as exc:
+                        raise EmbeddingRuntimeError(
+                            f"无法加载本地 Embedding 模型 {self.settings.model}: {type(exc).__name__}"
+                        ) from exc
+                    with _LOCAL_MODELS_LOCK:
+                        _LOCAL_MODELS[cache_key] = handle
 
         try:
             with handle.lock:

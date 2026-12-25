@@ -603,3 +603,118 @@ def test_project_search_indexes_structured_source_analysis(tmp_path: Path):
     assert payload["results"][0]["category_label"] == "拆书分析"
     assert payload["results"][0]["title"] == "opening · 拆书分析"
     assert payload["results"][0]["retrieval"] == ["literal"]
+
+
+def test_lightrag_configuration_uses_managed_profile_store_over_default_dir(
+    tmp_path: Path,
+    monkeypatch,
+):
+    """Issue #192: managed state/config cloud embedding must override ~/.config/openwrite."""
+    from tools.model_profiles import ModelProfileStore, activate_model_profile_store
+
+    default_dir = tmp_path / "default-config"
+    managed_dir = tmp_path / "state" / "config"
+    monkeypatch.setenv("OPENWRITE_STUDIO_CONFIG_DIR", str(default_dir))
+    for name in (
+        "OPENWRITE_LIGHTRAG_EMBEDDING_PROVIDER",
+        "OPENWRITE_LIGHTRAG_EMBEDDING_DIM",
+        "OPENWRITE_LIGHTRAG_EMBEDDING_MAX_TOKENS",
+        "OPENWRITE_LIGHTRAG_MODE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    managed_store = ModelProfileStore(managed_dir)
+    managed_store.save_embedding_profile(
+        {
+            "id": "cloud-embed",
+            "label": "云端向量",
+            "provider": "openai",
+            "model": "text-embedding-3-large",
+            "base_url": "https://embed.example/v1",
+            "dimension": 2048,
+            "max_tokens": 8192,
+        },
+        api_key="sk-session-only-secret",
+        remember_api_key=False,
+    )
+    managed_store.select_embedding_profile("cloud-embed")
+
+    # Explicit store argument honors managed store + session-only credential.
+    config = LightRAGConfiguration.from_runtime(model_profile_store=managed_store)
+    assert config.embedding_provider == "openai"
+    assert config.embedding_model == "text-embedding-3-large"
+    assert config.embedding_dimension == 2048
+    assert config.embedding_api_key == "sk-session-only-secret"
+
+    # Active store ContextVar (used by StudioApplication._model_context) also honors it.
+    with activate_model_profile_store(managed_store):
+        via_context = LightRAGConfiguration.from_runtime()
+    assert via_context.embedding_provider == "openai"
+    assert via_context.embedding_dimension == 2048
+    assert via_context.embedding_api_key == "sk-session-only-secret"
+
+
+def test_lightrag_releases_runtime_lock_after_finalize_failure_and_stuck_thread(
+    tmp_path: Path,
+    monkeypatch,
+):
+    """Issue #192: failed builds or hung executor threads must not leave LIGHTRAG_INDEX_BUSY."""
+    novel_root = tmp_path / "novel"
+    story = novel_root / "src" / "story" / "background.md"
+    story.parent.mkdir(parents=True)
+    story.write_text("# 背景\n\n钟楼每天少走十三秒。\n", encoding="utf-8")
+
+    stuck = threading.Event()
+
+    def build_config() -> LightRAGConfiguration:
+        return LightRAGConfiguration(
+            provider="openai",
+            llm_model="unused",
+            llm_base_url="https://models.example/v1",
+            llm_api_key="",
+            timeout_seconds=10,
+            embedding_provider="openai",
+            embedding_model="test-embedding",
+            embedding_base_url="https://embed.example/v1",
+            embedding_api_key="sk-test",
+            embedding_dimension=8,
+            embedding_max_tokens=512,
+            query_mode="naive",
+        )
+
+    class FailingRAG:
+        async def initialize_storages(self):
+            return None
+
+        async def finalize_storages(self):
+            raise RuntimeError("Failed to finalize chunks_vdb")
+
+    backend = LightRAGSearchBackend(novel_root, configuration=build_config())
+
+    async def failing_sync(_rag, _docs):
+        # Simulate a wedged asyncio.to_thread worker that outlives a timeout.
+        loop = asyncio.get_running_loop()
+        loop.run_in_executor(None, stuck.wait, 30.0)
+        raise RuntimeError("Worker execution timeout after 60s")
+
+    monkeypatch.setattr(backend, "_create_rag", lambda: FailingRAG())
+    monkeypatch.setattr(backend, "_sync_documents", failing_sync)
+    orig_run_async = project_search_module._run_async
+    monkeypatch.setattr(
+        project_search_module,
+        "_run_async",
+        lambda factory: orig_run_async(factory, shutdown_timeout_seconds=0.15),
+    )
+
+    try:
+        first = ProjectSearchIndex(
+            novel_root, backend_factory=lambda _root: backend
+        ).search("十三秒", scope="story")
+        assert first["warning_code"] == "LIGHTRAG_SEARCH_FAILED"
+        assert not backend.lock_path.exists()
+
+        # The very next call must acquire the lock cleanly instead of returning BUSY.
+        assert project_search_module._LIGHTRAG_RUNTIME_LOCK.acquire(blocking=False)
+        project_search_module._LIGHTRAG_RUNTIME_LOCK.release()
+    finally:
+        stuck.set()

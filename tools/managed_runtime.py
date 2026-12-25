@@ -65,6 +65,10 @@ def main() -> int:
     request = json.loads(sys.stdin.readline())
     state = Path(request["state_dir"]).resolve()
     state.mkdir(parents=True, exist_ok=True)
+    # Point default Studio preference stores at this managed state directory so
+    # helpers constructing ModelProfileStore() outside a request context never
+    # fall back to ~/.config/openwrite (issue #192).
+    os.environ["OPENWRITE_STUDIO_CONFIG_DIR"] = str((state / "config").resolve())
     # The host's own model directory, reached through its loopback relay. The
     # coordinates are held in memory only: the relay port is ephemeral and the
     # token is a machine secret.
