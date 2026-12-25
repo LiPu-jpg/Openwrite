@@ -127,7 +127,7 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
           DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
         run: |
-          TARBALL="release-assets/dsh-openwrite-${VERSION}.tgz"
+          TARBALL="$PWD/release-assets/dsh-openwrite-${VERSION}.tgz"
           npm publish "$TARBALL" \
             --registry=https://registry.npmjs.org \
             --access public \
