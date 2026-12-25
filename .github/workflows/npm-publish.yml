@@ -1,0 +1,157 @@
+name: Publish to npm (OIDC Trusted Publishing)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'GitHub Release tag to publish (e.g. v0.2.43)'
+        required: true
+        type: string
+      dist_tag:
+        description: 'npm dist-tag (auto selects latest for stable, next for prerelease)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - latest
+          - next
+          - alpha
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: npm-publish-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish validated release tarball to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: |
+          node -e '
+            const [maj, min, pat] = require("node:child_process")
+              .execFileSync("npm", ["--version"], { encoding: "utf8" })
+              .trim().split(".").map(Number);
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+            console.log(`npm ${maj}.${min}.${pat} (oidc-ready=${ok})`);
+            process.exit(ok ? 0 : 1);
+          ' || npm install --global npm@latest
+          npm --version
+
+      - name: Resolve release tag and dist-tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DIST_TAG: ${{ inputs.dist_tag }}
+        run: |
+          if [ "$EVENT_NAME" = "release" ]; then
+            TAG="$RELEASE_TAG"
+            DIST_TAG="auto"
+          else
+            TAG="$INPUT_TAG"
+            DIST_TAG="${INPUT_DIST_TAG:-auto}"
+          fi
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'; then
+            echo "::error::Invalid release tag: $TAG"
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          if [ "$DIST_TAG" = "auto" ]; then
+            if [ "$RELEASE_PRERELEASE" = "true" ] || printf '%s' "$VERSION" | grep -q '-'; then
+              DIST_TAG="next"
+            else
+              DIST_TAG="latest"
+            fi
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
+          echo "Publishing tag=$TAG version=$VERSION dist_tag=$DIST_TAG"
+
+      - name: Download validated tarball and SHA256SUMS from GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p release-assets
+          gh release download "$TAG" \
+            --repo "${{ github.repository }}" \
+            --pattern "dsh-openwrite-${VERSION}.tgz" \
+            --pattern "SHA256SUMS" \
+            --dir release-assets
+          ls -la release-assets
+
+      - name: Verify tarball checksum and package identity
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          (cd release-assets && sha256sum -c SHA256SUMS)
+          TARBALL="release-assets/dsh-openwrite-${VERSION}.tgz"
+          EXPECTED_SHA=$(awk -v f="dsh-openwrite-${VERSION}.tgz" '$2 == f || $2 == "*" f { print $1; exit }' release-assets/SHA256SUMS)
+          if [ -z "$EXPECTED_SHA" ]; then
+            echo "::error::dsh-openwrite-${VERSION}.tgz not found in SHA256SUMS"
+            exit 1
+          fi
+          ACTUAL_SHA=$(sha256sum "$TARBALL" | awk '{print $1}')
+          if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "::error::SHA-256 mismatch: expected $EXPECTED_SHA, got $ACTUAL_SHA"
+            exit 1
+          fi
+          tar -xOzf "$TARBALL" package/package.json | ACTUAL_SHA="$ACTUAL_SHA" node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync(0, "utf8"));
+            if (pkg.name !== "dsh-openwrite") throw new Error("Unexpected package name: " + pkg.name);
+            if (pkg.version !== process.env.VERSION) throw new Error("Version mismatch: " + pkg.version + " !== " + process.env.VERSION);
+            console.log(`Verified ${pkg.name}@${pkg.version} sha256=${process.env.ACTUAL_SHA}`);
+          '
+
+      - name: Publish tarball to npm via OIDC Trusted Publishing
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
+        run: |
+          TARBALL="release-assets/dsh-openwrite-${VERSION}.tgz"
+          npm publish "$TARBALL" \
+            --registry=https://registry.npmjs.org \
+            --access public \
+            --tag "$DIST_TAG"
+
+      - name: Verify published tarball from npm registry matches SHA256SUMS
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          EXPECTED_SHA=$(awk -v f="dsh-openwrite-${VERSION}.tgz" '$2 == f || $2 == "*" f { print $1; exit }' release-assets/SHA256SUMS)
+          TARBALL_URL="https://registry.npmjs.org/dsh-openwrite/-/dsh-openwrite-${VERSION}.tgz"
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsSL "$TARBALL_URL" -o published.tgz; then
+              PUB_SHA=$(sha256sum published.tgz | awk '{print $1}')
+              if [ "$PUB_SHA" = "$EXPECTED_SHA" ]; then
+                echo "Verified npm published tarball matches SHA-256: $PUB_SHA"
+                npm view "dsh-openwrite@${VERSION}" version dist-tags dist.integrity --registry=https://registry.npmjs.org
+                exit 0
+              fi
+              echo "::error::Published tarball SHA-256 mismatch: expected $EXPECTED_SHA, got $PUB_SHA"
+              exit 1
+            fi
+            echo "Waiting for npm registry propagation (attempt $attempt)..."
+            sleep 10
+          done
+          echo "::error::Could not fetch $TARBALL_URL after publish"
+          exit 1
