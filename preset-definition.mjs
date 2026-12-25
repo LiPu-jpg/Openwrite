@@ -1,8 +1,9 @@
+import { realpathSync } from 'node:fs'
 import { open, readFile, readdir, stat, mkdir, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { zstdDecompressSync } from 'node:zlib'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { load, Type, JSON_SCHEMA } from 'js-yaml'
 import { detectCompanions, hostPackageRoot, hostPackageRootInAncestors } from './companions.mjs'
@@ -196,15 +197,50 @@ async function hostResolutionRoot(home, options) {
 }
 
 /**
+ * The host installation's own `node_modules` boundary.
+ *
+ * Node's resolver walks up through every enclosing directory, so a host
+ * installed inside another project (or a CI runner checkout that pins an older
+ * host in its root `node_modules`) would otherwise "find" packages that the
+ * enclosing directory owns rather than the running host. Bounding resolution
+ * to the host's own `node_modules` tree keeps ancestor installs from leaking
+ * removed packages (such as workflow / ralph on dsh 0.4.0+) into the preset.
+ */
+function hostNodeModulesBoundary(root) {
+  const normalized = resolve(root)
+  const pnpmMarker = `${sep}node_modules${sep}.pnpm${sep}`
+  const pnpmIndex = normalized.lastIndexOf(pnpmMarker)
+  if (pnpmIndex !== -1) return normalized.slice(0, pnpmIndex + `${sep}node_modules`.length)
+  const nmMarker = `${sep}node_modules${sep}`
+  const nmIndex = normalized.lastIndexOf(nmMarker)
+  if (nmIndex !== -1) return normalized.slice(0, nmIndex + `${sep}node_modules`.length)
+  return normalized
+}
+
+function isWithinDirectory(target, boundary) {
+  const left = process.platform === 'win32' ? target.toLowerCase() : target
+  const right = process.platform === 'win32' ? boundary.toLowerCase() : boundary
+  return left === right || left.startsWith(right + sep)
+}
+
+/**
  * Whether the host can resolve a module specifier from its own package tree.
  *
  * `createRequire` walks the same `node_modules` chain the host's `import()`
  * walks, and the host's packages publish a `default` export condition, so
- * this answers the host's question instead of a near miss of it.
+ * this answers the host's question instead of a near miss of it — while
+ * rejecting hits that escaped into an unrelated ancestor `node_modules`.
  */
 function hostProvides(name, root) {
-  try { createRequire(join(root, 'package.json')).resolve(name); return true }
-  catch { return false }
+  try {
+    const resolved = resolve(createRequire(join(root, 'package.json')).resolve(name))
+    const boundary = hostNodeModulesBoundary(root)
+    if (isWithinDirectory(resolved, boundary)) return true
+    try {
+      if (isWithinDirectory(realpathSync(resolved), realpathSync(boundary))) return true
+    } catch { /* realpath unavailable */ }
+    return false
+  } catch { return false }
 }
 
 /**

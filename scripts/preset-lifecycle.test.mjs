@@ -409,3 +409,26 @@ test('dsh 0.4 hosts without workflow or ralph packages drop those rows and the w
   assert.ok(delegation, 'delegation group remains for subagent tools')
   assert.equal(delegation.isolate?.workflowEngine, undefined, 'workflowEngine isolate must be omitted when no workflow row remains')
 })
+
+test('dsh 0.4 host nested under an older ancestor node_modules does not inherit removed workflow or ralph rows', async t => {
+  const outer = await mkdtemp(join(tmpdir(), 'openwrite-host-04-nested-'))
+  t.after(() => rm(outer, { recursive: true, force: true }))
+  // Ancestor project carries dsh 0.1 packages (the exact shape of a CI checkout or nested install).
+  for (const pkg of ['@deepseek-ai/dsh-workflow-worker-thread', '@deepseek-ai/dsh-tool-workflow', '@deepseek-ai/dsh-tool-ralph']) {
+    const dir = join(outer, 'node_modules', ...pkg.split('/'))
+    await mkdir(join(dir, 'lib'), { recursive: true })
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ name: pkg, version: '0.1.2-rc.1', main: './lib/index.js' }) + '\n')
+    await writeFile(join(dir, 'lib', 'index.js'), 'export {}\n')
+  }
+  const host = join(outer, '.nested-host', 'node_modules', '@deepseek-ai', 'dsh')
+  await mkdir(join(host, 'lib'), { recursive: true })
+  await writeFile(join(host, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.4.0-alpha.1' }) + '\n')
+  await writeFile(join(host, 'lib', 'bin.js'), '// host 0.4 entry\n')
+  const definition = await presetDefinition('0.2.43', true, { hostEntry: join(host, 'lib', 'bin.js') })
+  const rows = presetRows(definition)
+  for (const removed of ['@deepseek-ai/dsh-workflow-ptc', '@deepseek-ai/dsh-workflow-worker-thread', '@deepseek-ai/dsh-tool-workflow', '@deepseek-ai/dsh-tool-ralph']) {
+    assert.equal(rows.some(row => row.name === removed), false, `nested 0.4 host must not inherit ${removed} from ancestor node_modules`)
+  }
+  const delegation = definition.plugins.find(row => row.id === 'delegation')
+  assert.equal(delegation.isolate?.workflowEngine, undefined)
+})
