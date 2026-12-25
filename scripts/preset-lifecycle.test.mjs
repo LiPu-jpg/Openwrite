@@ -392,3 +392,20 @@ test('a row the host may not provide is dropped when no host can be located', as
   assert.equal(rows.some(row => row.name === name), false,
     'a row that may not resolve must not be kept when no host can be located: the host refuses the whole preset')
 })
+
+test('dsh 0.4 hosts without workflow or ralph packages drop those rows and the workflowEngine isolate', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'openwrite-host-04-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const host = join(root, 'node_modules', '@deepseek-ai', 'dsh')
+  await mkdir(join(host, 'lib'), { recursive: true })
+  await writeFile(join(host, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.4.0-alpha.1' }) + '\n')
+  await writeFile(join(host, 'lib', 'bin.js'), '// host 0.4 entry\n')
+  const definition = await presetDefinition('0.2.43', true, { hostEntry: join(host, 'lib', 'bin.js') })
+  const rows = presetRows(definition)
+  for (const removed of ['@deepseek-ai/dsh-workflow-ptc', '@deepseek-ai/dsh-workflow-worker-thread', '@deepseek-ai/dsh-tool-workflow', '@deepseek-ai/dsh-tool-ralph']) {
+    assert.equal(rows.some(row => row.name === removed), false, `0.4 host without ${removed} must drop that row`)
+  }
+  const delegation = definition.plugins.find(row => row.id === 'delegation')
+  assert.ok(delegation, 'delegation group remains for subagent tools')
+  assert.equal(delegation.isolate?.workflowEngine, undefined, 'workflowEngine isolate must be omitted when no workflow row remains')
+})

@@ -1,4 +1,6 @@
 import type { BackendConnection } from './managed-runtime.js';
+/** True when a fetch failure came from a transient loopback socket reset (e.g. stale keep-alive). */
+export declare function isTransientSocketReset(error: unknown): boolean;
 /** Windows roots are case-insensitive and may use either separator. */
 export declare function workspaceRootsEqual(left: string, right: string, platform?: NodeJS.Platform): boolean;
 /**

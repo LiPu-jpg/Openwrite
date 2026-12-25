@@ -19,6 +19,11 @@ const exactVersion = value => /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(value ?? '')
 export function auditVersions(manifest, lock, baseline, graph = {}) {
   const errors = []
   if (!exactVersion(baseline)) errors.push('DSH baseline must be an exact version')
+  for (const name of Object.keys(manifest.dependencies ?? {})) {
+    if (name.startsWith('@deepseek-ai/')) {
+      errors.push(`host-provided package must not be in runtime dependencies (shadows host): ${name}`)
+    }
+  }
   for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
     const declared = manifest[field] ?? {}
     const locked = lock.packages?.['']?.[field] ?? {}

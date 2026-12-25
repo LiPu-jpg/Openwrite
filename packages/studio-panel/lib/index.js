@@ -15,9 +15,10 @@ const VENDOR_FILES = {
 /** Browser UI loader plus same-origin static assets for the packaged editor engine. */
 function apply(ctx) {
 	ctx.inject(["webServer"], (webCtx) => {
-		webCtx.effect(() => webCtx.webServer.register({
+		const route = {
 			kind: "prefix",
 			path: VENDOR_ROUTE,
+			auth: "anonymous",
 			handler: async (req, res) => {
 				if (req.method !== "GET" && req.method !== "HEAD") {
 					res.writeHead(405);
@@ -43,7 +44,8 @@ function apply(ctx) {
 					res.end();
 				}
 			}
-		}), "studio-panel: packaged Vditor assets");
+		};
+		webCtx.effect(() => webCtx.webServer.register(route), "studio-panel: packaged Vditor assets");
 	});
 }
 //#endregion

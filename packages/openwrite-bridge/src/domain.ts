@@ -5,7 +5,7 @@ import { isAbsolute, join, resolve, sep } from 'node:path'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { StudioClient, StudioError, workspaceRootHeaders, workspaceRootsEqual, mutationAffectsState, type WorkspaceContext } from './client.js'
+import { StudioClient, StudioError, isTransientSocketReset, workspaceRootHeaders, workspaceRootsEqual, mutationAffectsState, type WorkspaceContext } from './client.js'
 import { workspaceContextFromExec } from './tools.js'
 
 export const CONFIG_ROUTE = '/studio-panel/config.json'
@@ -149,7 +149,7 @@ interface ProxyResponse {
   setTimeout?: (milliseconds: number, listener: () => void) => void
 }
 
-type WebRouteHandler = (req: ProxyRequest, res: ProxyResponse) => void | Promise<void>
+type WebRouteHandler = (req: ProxyRequest, res: ProxyResponse, peer?: unknown) => void | Promise<void>
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -300,7 +300,11 @@ function compactTaskList(bytes: Buffer, pathPart: string, method: string): Buffe
 
 export interface NovelDomainOptions {
   outputDir?: string
-  authorizeRequest?: (headers: Record<string, string | string[] | undefined>) => number | undefined
+  authorizeRequest?: (
+    headers: Record<string, string | string[] | undefined>,
+    req?: ProxyRequest,
+    peer?: unknown,
+  ) => number | undefined
   connect?: () => Promise<BackendConnection>
   /** Explicit managed vs external mode; defaults to `connect !== undefined` for direct test callers. */
   managed?: boolean
@@ -491,11 +495,18 @@ export class NovelDomainService extends Service {
   }
 
   registerWebRoutes(ctx: Context): void {
-    const register: typeof ctx.webServer.register = route => ctx.webServer.register({ ...route, handler: (req, res) => {
-      const rejection = this.authorizeRequest?.(req.headers)
-      if (rejection !== undefined) { sendJson(res, rejection, { error: 'dsh browser authentication required' }); return }
-      return route.handler(req, res)
-    } })
+    const register: typeof ctx.webServer.register = route => {
+      const guarded = {
+        ...route,
+        auth: 'required',
+        handler: (req: ProxyRequest, res: ProxyResponse, peer?: unknown) => {
+          const rejection = this.authorizeRequest?.(req.headers ?? {}, req, peer)
+          if (rejection !== undefined) { sendJson(res, rejection, { error: 'dsh browser authentication required' }); return }
+          return (route.handler as WebRouteHandler)(req, res, peer)
+        },
+      }
+      return ctx.webServer.register(guarded as Parameters<typeof ctx.webServer.register>[0])
+    }
 
     // These responses belong to this webServer injection scope. Removing a
     // route does not close requests already handled by it; end them explicitly
@@ -780,6 +791,9 @@ export class NovelDomainService extends Service {
       try {
         const headers: Record<string, string> = {
           accept: 'application/json',
+          // Studio's Python HTTP/1.0 server closes sockets after every response;
+          // disable keep-alive reuse so Node's pool never writes onto a closing socket (#190).
+          connection: 'close',
           // A global path carries no workspace identity at all: the Core reads
           // a blank root header as "legacy mode" and serves the request from
           // the root app, whose model library is the user's global one.
@@ -795,12 +809,24 @@ export class NovelDomainService extends Service {
         }
         const connection = await this.connect?.()
         if (connection?.token) headers['authorization'] = `Bearer ${connection.token}`
-        const upstream = await fetch(new URL(`/api${sub}`, connection?.baseUrl ?? this.baseUrl), {
+        const target = new URL(`/api${sub}`, connection?.baseUrl ?? this.baseUrl)
+        const fetchOnce = () => fetch(target, {
           method,
           headers,
           ...(body !== undefined ? { body: new Uint8Array(body) } : {}),
           signal: AbortSignal.any([lifetime, AbortSignal.timeout(PROXY_TIMEOUT_MS)]),
         })
+        let upstream: Response
+        try {
+          upstream = await fetchOnce()
+        } catch (error) {
+          // Only retry strictly idempotent reads on a transient loopback reset.
+          if (!isWrite && !lifetime.aborted && isTransientSocketReset(error)) {
+            upstream = await fetchOnce()
+          } else {
+            throw error
+          }
+        }
         if (lifetime.aborted) return
         const actualRoot = upstream.headers.get('X-OpenWrite-Project-Path')
         // A global path asked for no project, so the root the upstream reports

@@ -256,6 +256,8 @@ node package/scripts/safe-upgrade.mjs --profile desktop --package dsh-openwrite@
 
 `dsh-openwrite@0.2.23` 起，根包和全部内嵌子包的声明同时覆盖精确宿主 `0.2.1-rc.2`，安装和激活不需要版本豁免。宿主判断的是 `package.json` 的 `peerDependencies`（`@deepseek-ai/dsh-*`），不是 `dsh.compatibility` 字段；因此只改 `dsh.compatibility` 字符串并不能让 0.2.22 在 0.2.1-rc.2 上加载。若安装日志出现 `plugin does not support the DSH version in use`，请直接升级到 `0.2.23` 或更高的已验收版本，不要手工改版本号或给旧子包授权。本版已在 `0.2.1-rc.2` 完成 Web 启动、OpenWrite 入口、工作台三页签、DoG 面板与其他插件共存的验证；`0.1.2-rc.1`、`0.2.0-rc.2` 回归通过，Windows Electron 桌面端仍未实机复测。
 
+`0.2.43` 起，声明同时覆盖精确宿主 `0.3.0-rc.1`–`0.3.0-rc.5` 与 `0.4.0-alpha.1`（同步放宽 `@deepseek-ai/cordis` 至 4.2 系与 `react` / `react-dom` 至 React 19，将 `@deepseek-ai/schemastery` 移出运行时 `dependencies` 避免遮蔽宿主副本，并适配 0.3.0+ 路由级 `auth: 'required'` 鉴权与 0.4.0 `environments.mainDirectory` 工作区模型），解决 [#191](https://github.com/LiPu-jpg/Openwrite/issues/191)、[#193](https://github.com/LiPu-jpg/Openwrite/issues/193)、[#194](https://github.com/LiPu-jpg/Openwrite/issues/194)、[#195](https://github.com/LiPu-jpg/Openwrite/issues/195)、[#196](https://github.com/LiPu-jpg/Openwrite/issues/196)。在 `0.3.0-rc.*` 或 `0.4.0-alpha.1` 宿主上遇到版本拒绝或设置页模型档案 HTTP 400 时，请升级到 `0.2.43` 或更高版本。
+
 `0.2.42` 起，声明同时覆盖精确宿主 `0.2.2-rc.4` 与 `0.2.2-rc.5`；这两个宿主上 `0.2.41` 及更早版本会被同一闸门拒绝（[#175](https://github.com/LiPu-jpg/Openwrite/issues/175)、[#176](https://github.com/LiPu-jpg/Openwrite/issues/176)–[#185](https://github.com/LiPu-jpg/Openwrite/issues/185)）。已发布版本不追溯补声明，遇到该错误请升级到声明覆盖该宿主的版本。
 
 `0.2.39` 起，声明同时覆盖精确宿主 `0.2.2-rc.2` 与 `0.2.2-rc.3`；这两个宿主上 `0.2.38` 及更早版本会被同一闸门拒绝（[#170](https://github.com/LiPu-jpg/Openwrite/issues/170)）。已发布版本不追溯补声明，遇到该错误请升级到声明覆盖该宿主的版本。

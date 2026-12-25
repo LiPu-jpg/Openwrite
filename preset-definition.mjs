@@ -151,6 +151,17 @@ const hostOptionalRows = new Set([
 ])
 
 /**
+ * Rows removed on newer host lines (e.g. dsh 0.4.0-alpha.1 dropped the
+ * workflow and ralph packages). Unlike `hostOptionalRows` above, keep them
+ * when no host tree can be located (unit tests / older setups) and drop them
+ * whenever the located host package tree positively does not ship them.
+ */
+const hostVersionDependentRows = new Set([
+  '@deepseek-ai/dsh-tool-workflow',
+  '@deepseek-ai/dsh-tool-ralph',
+])
+
+/**
  * The host's own resolution context.
  *
  * The host imports a preset row's `name` as a bare specifier from inside its
@@ -232,17 +243,28 @@ export async function presetDefinition(version, modern = false, options = {}) {
         // one that dropped the subpath. Losing this one tool is survivable;
         // losing the whole workbench is not.
         if (row.name && hostOptionalRows.has(row.name) && !(root && hostProvides(row.name, root))) continue
-        // The workflow row is renamed for hosts that ship the PTC variant. This
-        // repo's node_modules carries an older host without that package, so the
-        // resolution gate treats it as expected-absent rather than failing (see
-        // scripts/preset-smoke.mjs).
+        if (row.name && hostVersionDependentRows.has(row.name) && root && !hostProvides(row.name, root)) continue
+        // The workflow row is renamed for hosts that ship the PTC variant. Hosts
+        // that removed workflow packages entirely (dsh 0.4.0+) provide neither
+        // package, so drop the row there rather than breaking preset activation.
         if (row.name === '@deepseek-ai/dsh-workflow-worker-thread') {
+          if (root && !hostProvides('@deepseek-ai/dsh-workflow-ptc', root)
+            && !hostProvides('@deepseek-ai/dsh-workflow-worker-thread', root)) {
+            continue
+          }
           row.name = '@deepseek-ai/dsh-workflow-ptc'
         }
         if (row.name === '@deepseek-ai/dsh-skill-filesystem') {
           row.config.customSkillDirs = [fileURLToPath(new URL('skills/', baseUrl))]
         }
-        if (row.group && Array.isArray(row.config)) adapt(row.config)
+        if (row.group && Array.isArray(row.config)) {
+          adapt(row.config)
+          if (row.isolate?.workflowEngine && !row.config.some(child =>
+            typeof child?.name === 'string' && (child.name.startsWith('@deepseek-ai/dsh-workflow') || child.name === '@deepseek-ai/dsh-tool-workflow'))) {
+            delete row.isolate.workflowEngine
+            if (Object.keys(row.isolate).length === 0) delete row.isolate
+          }
+        }
         kept.push(row)
       }
       rows.splice(0, rows.length, ...kept)

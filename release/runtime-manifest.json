@@ -3,7 +3,7 @@
   "dsh": "0.1.2-rc.1",
   "uv_version": "0.11.19",
   "python_version": "3.12.13",
-  "core_version": "5.8.34",
+  "core_version": "5.8.35",
   "contract_version": 1,
   "platforms": {
     "darwin-arm64": {
@@ -68,8 +68,8 @@
     }
   },
   "wheel": {
-    "file": "openwrite-5.8.34-py3-none-any.whl",
-    "sha256": "77f97b0bb0c24bc4b8dd4fa1d349092cadf7aa667142ae1cd14f161542ee261f"
+    "file": "openwrite-5.8.35-py3-none-any.whl",
+    "sha256": "137e8244f93eba5f610d66bcf479c0bb807049a499bc059e3075e4113b022c92"
   },
   "requirements": {
     "file": "requirements.lock",
@@ -79,7 +79,7 @@
     "core": {
       "repository": "https://github.com/LiPu-jpg/Openwrite",
       "branch": "native-core",
-      "commit": "932ae0bd81c45bd534240dba74d1cd8fb96323bc"
+      "commit": "450d342468837d01221a7004af6c92dd5703e42b"
     },
     "cryptography": {
       "package": "cryptography",

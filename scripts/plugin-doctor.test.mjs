@@ -92,3 +92,17 @@ test('public peer unions require exact compatible releases and keep build pins',
   peers.packages[''].devDependencies = { [sdk]: range }
   assert.match(auditVersions(pkg, peers, baseline).join(), /unpinned DSH dependency/)
 })
+
+test('rejects host-provided @deepseek-ai/* packages in runtime dependencies (#193)', () => {
+  const shadowed = {
+    dependencies: { '@deepseek-ai/schemastery': '3.18.2' },
+    devDependencies: { [sdk]: baseline },
+  }
+  const shadowedLock = {
+    packages: {
+      '': { dependencies: { '@deepseek-ai/schemastery': '3.18.2' }, devDependencies: { [sdk]: baseline } },
+      [`node_modules/${sdk}`]: { version: baseline },
+    },
+  }
+  assert.match(auditVersions(shadowed, shadowedLock, baseline).join(), /must not be in runtime dependencies/)
+})

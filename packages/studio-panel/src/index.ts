@@ -19,10 +19,11 @@ const VENDOR_FILES: Readonly<Record<string, string>> = {
 /** Browser UI loader plus same-origin static assets for the packaged editor engine. */
 export function apply(ctx: Context): void {
   ctx.inject(['webServer'], webCtx => {
-    webCtx.effect(() => webCtx.webServer.register({
-      kind: 'prefix',
+    const route = {
+      kind: 'prefix' as const,
       path: VENDOR_ROUTE,
-      handler: async (req, res) => {
+      auth: 'anonymous',
+      handler: async (req: Parameters<Parameters<typeof webCtx.webServer.register>[0]['handler']>[0], res: Parameters<Parameters<typeof webCtx.webServer.register>[0]['handler']>[1]) => {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           res.writeHead(405)
           res.end()
@@ -44,6 +45,7 @@ export function apply(ctx: Context): void {
           res.end()
         }
       },
-    }), 'studio-panel: packaged Vditor assets')
+    }
+    webCtx.effect(() => webCtx.webServer.register(route as Parameters<typeof webCtx.webServer.register>[0]), 'studio-panel: packaged Vditor assets')
   })
 }

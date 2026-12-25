@@ -15,24 +15,46 @@ const companionNames = {
   freeModel: ['dsh-our-free-model', '@ebony-vinyl/dsh-our-free-model'],
 }
 
+/** Workspace protocol spellings accepted for DSH peerDependencies (never engines.dsh). */
+const WORKSPACE_PEER_RANGES = new Set(['workspace:^', 'workspace:~', 'workspace:*'])
+
 /**
- * The host constraint a companion actually declares.
- *
- * Most plugins declare `peerDependencies["@deepseek-ai/dsh"]`, and the host reads
- * exactly that. Some (dsh-dog 1.4.x) declare only `@deepseek-ai/dsh-*`
- * sub-packages instead; the host needs every one of them, so their ranges are the
- * real constraint. Treating a missing `@deepseek-ai/dsh` peer as "no constraint"
- * would report such a plugin usable on hosts where the host itself refuses it.
+ * The host constraint a companion actually declares, matching `dsh-app-boot`
+ * `unmetRequirements` semantics:
+ * 1. An own `engines.dsh` range decides alone and `peerDependencies` are ignored
+ *    (workspace:* spellings are rejected in `engines.dsh`).
+ * 2. Otherwise every `@deepseek-ai/dsh` and `@deepseek-ai/dsh-*` peer range must
+ *    match independently (logical AND — never joined with spaces, which would
+ *    corrupt `||` operator precedence across peers).
  */
 function hostConstraint(manifest) {
+  const engines = manifest?.engines
+  if (engines !== null && typeof engines === 'object' && Object.hasOwn(engines, 'dsh')) {
+    const range = typeof engines.dsh === 'string' ? engines.dsh.trim() : ''
+    return {
+      range,
+      source: 'engines.dsh',
+      checks: [{ name: 'engines.dsh', range, allowWorkspace: false }],
+    }
+  }
   const peers = manifest?.peerDependencies ?? {}
-  const direct = peers['@deepseek-ai/dsh']
-  if (typeof direct === 'string' && direct !== '') return { range: direct, source: '@deepseek-ai/dsh' }
-  const subpackage = Object.entries(peers)
-    .filter(([name]) => name.startsWith('@deepseek-ai/dsh-'))
-    .map(([, range]) => String(range))
-  if (subpackage.length > 0) return { range: subpackage.join(' '), source: '@deepseek-ai/dsh-*' }
-  return { range: null, source: null }
+  const checks = Object.entries(peers)
+    .filter(([name]) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-'))
+    .map(([name, range]) => ({
+      name,
+      range: typeof range === 'string' ? range.trim() : '',
+      allowWorkspace: true,
+    }))
+  if (checks.length === 0) return { range: null, source: null, checks: [] }
+  const direct = checks.find(item => item.name === '@deepseek-ai/dsh')
+  if (checks.length === 1 && direct) {
+    return { range: direct.range, source: '@deepseek-ai/dsh', checks }
+  }
+  return {
+    range: checks.map(item => item.range).join(' && '),
+    source: '@deepseek-ai/dsh-*',
+    checks,
+  }
 }
 
 /**
@@ -326,10 +348,17 @@ export async function resolveHostVersion(home) {
   }
   // The entry this process was started from is the host that is actually
   // running; it outranks whatever this checkout happens to depend on.
+  // Desktop Electron bundles keep `@deepseek-ai/dsh` inside an ancestor
+  // `node_modules` directory rather than owning the entry script directly.
   const entry = process.argv?.[1]
   if (typeof entry === 'string') {
     const version = await hostVersionAbove(entry)
     if (version) return version
+    const bundled = await hostPackageRootInAncestors(entry)
+    if (bundled !== null) {
+      const bundledVersion = (await readJson(join(bundled, 'package.json')).catch(() => null))?.version
+      if (typeof bundledVersion === 'string' && parseVersion(bundledVersion)) return bundledVersion
+    }
   }
   // Last resort: the host packages resolvable from here. In a source checkout
   // that is this repo's own pinned devDependency, never the running host, so it
@@ -382,7 +411,7 @@ async function installedPackage(profile, names) {
     if (parsed) {
       const constraint = hostConstraint(parsed)
       return { name, directory: join(profile.directory, 'node_modules', ...name.split('/')),
-        version: parsed.version, range: constraint.range, rangeSource: constraint.source }
+        version: parsed.version, range: constraint.range, rangeSource: constraint.source, checks: constraint.checks }
     }
   }
   return null
@@ -463,23 +492,32 @@ async function bundlePatchReason(directory, packageName) {
  * because "no constraint declared" and "cannot tell" must not read the same.
  */
 function rangeExclusionReason(host, candidate) {
-  const range = candidate.range
-  if (range === null || range === undefined) {
+  const checks = Array.isArray(candidate.checks) ? candidate.checks : []
+  if (checks.length === 0) {
     return host === null || host === undefined
       ? 'the running host version is unknown, so its declared range cannot be checked'
       : null
   }
   if (host === null || host === undefined) {
     const shown = candidate.rangeSource === '@deepseek-ai/dsh-*'
-      ? `${candidate.range.split(' ').filter(Boolean).length} @deepseek-ai/dsh-* peer ranges`
-      : `declared range ${range}`
+      ? `${checks.length} @deepseek-ai/dsh-* peer ranges`
+      : candidate.rangeSource === 'engines.dsh'
+        ? `declared engines.dsh ${candidate.range}`
+        : `declared range ${candidate.range}`
     return `the running host version is unknown, so ${shown} cannot be checked`
   }
-  if (satisfiesRange(host, range)) return null
-  const source = candidate.rangeSource === '@deepseek-ai/dsh-*'
-    ? 'its @deepseek-ai/dsh-* peer ranges'
-    : `declared host range ${range}`
-  return `${source} excludes dsh ${host}`
+  const failed = checks.filter(check => {
+    if (check.allowWorkspace && WORKSPACE_PEER_RANGES.has(check.range)) return false
+    return !satisfiesRange(host, check.range)
+  })
+  if (failed.length === 0) return null
+  if (candidate.rangeSource === 'engines.dsh') {
+    return `declared engines.dsh ${candidate.range || '(empty)'} excludes dsh ${host}`
+  }
+  if (candidate.rangeSource === '@deepseek-ai/dsh') {
+    return `declared host range ${candidate.range || '(empty)'} excludes dsh ${host}`
+  }
+  return `its @deepseek-ai/dsh-* peer ranges exclude dsh ${host}`
 }
 
 /**

@@ -21,6 +21,9 @@ try {
   }
   assert.equal(packed.name, 'dsh-openwrite')
   assert.equal(packed.private, undefined)
+  for (const dep of Object.keys(packed.dependencies ?? {})) {
+    assert.ok(!dep.startsWith('@deepseek-ai/'), `packed runtime dependency must not shadow host package: ${dep}`)
+  }
   for (const file of ['scripts/safe-upgrade.mjs', 'plugin.mjs', 'preset-definition.mjs', 'plugin.d.ts', 'cordis.patch.yml', 'packages/openwrite-bridge/lib/index.js', 'packages/openwrite-bridge/lib/index.d.ts', 'packages/openwrite-bridge/lib/preset-tools.js', 'node_modules/@dsh-novel/studio-panel/lib/client.js', 'node_modules/@dsh-novel/studio-panel/lib/types/index.d.ts', 'node_modules/@dsh-novel/studio-panel/vendor/vditor/LICENSE', 'presets/openwrite/agent.cordis.yml', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) {
     assert.ok((await readFile(join(root, file))).length > 0, file)
   }

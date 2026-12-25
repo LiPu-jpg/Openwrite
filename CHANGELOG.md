@@ -1,9 +1,31 @@
 # Changelog
 
-## Unreleased：修复外部后端健康探测与 Linux ARM64 托管运行时、支持平台类别目录保存及初始化项目写前简报（Core 5.8.34）
+## 0.2.43：适配 DeepSeek Harness 0.3.0-rc.1–rc.5 与 0.4.0-alpha.1、修复设置页 HTTP 400 / schemastery shadow / LightRAG 锁死与断连问题，并维护三大联动插件（Core 5.8.35）
 
-修 [#188](https://github.com/LiPu-jpg/Openwrite/issues/188)、[#189](https://github.com/LiPu-jpg/Openwrite/issues/189) 及 [#180](https://github.com/LiPu-jpg/Openwrite/issues/180)：
+修 [#196](https://github.com/LiPu-jpg/Openwrite/issues/196)、[#195](https://github.com/LiPu-jpg/Openwrite/issues/195)、[#194](https://github.com/LiPu-jpg/Openwrite/issues/194)、[#193](https://github.com/LiPu-jpg/Openwrite/issues/193)、[#192](https://github.com/LiPu-jpg/Openwrite/issues/192)、[#191](https://github.com/LiPu-jpg/Openwrite/issues/191)、[#190](https://github.com/LiPu-jpg/Openwrite/issues/190)、[#189](https://github.com/LiPu-jpg/Openwrite/issues/189)、[#188](https://github.com/LiPu-jpg/Openwrite/issues/188) 及 [#180](https://github.com/LiPu-jpg/Openwrite/issues/180)：
 
+- **适配 DeepSeek Harness `0.3.0-rc.1`–`0.3.0-rc.5` 与 `0.4.0-alpha.1`（[#196](https://github.com/LiPu-jpg/Openwrite/issues/196)、[#195](https://github.com/LiPu-jpg/Openwrite/issues/195)、[#191](https://github.com/LiPu-jpg/Openwrite/issues/191)）**：
+  - 根包、`@dsh-novel/openwrite-bridge`、`@dsh-novel/studio-panel` 及三个 lock 文件同步加入精确宿主 `0.3.0-rc.1`–`0.3.0-rc.5` 与 `0.4.0-alpha.1`；`@deepseek-ai/cordis` peer 扩至 `4.0.2 || ~4.0.4 || ~4.1.0 || ~4.2.0 || >=4.2.2-alpha.1 <4.3.0-0`；`studio-panel` 的 `react` / `react-dom` peer 扩至 `^18.2.0 || ^19.0.0`（适配 0.3.0+ 的 React 19 客户端运行环境）。
+  - 适配 `0.4.0-alpha.1` 的 `dsh-workspace` 环境目录模型：`openwrite-bridge` 的 `resolveWorkspace` 在 `workspace.path` 移除后自动回退到 `registry.environments.mainDirectory(workspace.defaultEnvironmentId)`。
+  - 适配 `0.4.0-alpha.1` 移除内置工作流与 Ralph 包的变化：`preset-definition.mjs` 在检测到新宿主不再提供 `dsh-workflow-ptc` / `dsh-tool-workflow` / `dsh-tool-ralph` 时自动省略对应预设行及 `workflowEngine` isolate，确保预设组合与客户端启动零报错。
+  - 发布矩阵（`.github/workflows/release-validation.yml`）与最终验收门禁（`scripts/release-report.mjs`）同步加入 `0.3.0-rc.1`–`0.3.0-rc.5` 与 `0.4.0-alpha.1` 客户端验收腿。
+- **修复 DSH 0.3.0+ 设置页加载模型档案返回 HTTP 400（[#194](https://github.com/LiPu-jpg/Openwrite/issues/194)）**：
+  - DSH `0.3.0` 起 `dsh-host-webserver` 移除了旧版 `connection.requestRejection` 并改为路由级 `auth: 'required'` + 传入第三个参数 `peer`（未捕获的 `TypeError` 会被宿主统一折返为 HTTP 400）。
+  - `plugin.mjs`（`/studio-panel/companions`、`/studio-panel/host-model`）、`openwrite-bridge`（`/studio-panel/runtime` 及全部 `NovelDomainService` 路由）现统一声明 `auth: 'required'` 并按「已放行 `peer` → 旧版 `connection.requestRejection` → 新版 `connection.admit` → 503 闭环拒绝」兼容全代宿主；`studio-panel` 的静态编辑器资源路由 `/studio-panel/vendor/vditor` 显式声明 `auth: 'anonymous'`。
+- **消除 `@deepseek-ai/schemastery` 运行时依赖遮蔽（[#193](https://github.com/LiPu-jpg/Openwrite/issues/193)）**：
+  - 将根包与 `@dsh-novel/openwrite-bridge` 中的 `@deepseek-ai/schemastery` 从 `dependencies` 移至 `peerDependencies`（`^3.18.2 || ~3.18.5-alpha.1 || ~3.18.6-alpha.1 || ~3.20.0-alpha.1 || ~3.20.2-alpha.1`）与 `devDependencies`（`3.18.2`），不再在 profile `node_modules` 安装独立副本遮蔽宿主版本（消除 `undo_doctor` `shadow` 告警）。
+  - `scripts/plugin-doctor.mjs` 与 `scripts/release-check.mjs` 新增回归门禁，禁止打包后的 `dependencies` 出现任何 `@deepseek-ai/*` 宿主包。
+- **修复托管模式下 LightRAG 检索忽略云端向量档案并永久锁死 `LIGHTRAG_INDEX_BUSY`（[#192](https://github.com/LiPu-jpg/Openwrite/issues/192)，Core 5.8.35）**：
+  - Core 新增 `active_model_profile_store()` 上下文变量并将 `StudioApplication._model_profile_store` 显式传入 `_model_context` 与 `ProjectSearchIndex` / `LightRAGConfiguration.from_runtime`；同时托管运行时进程启动与 `ManagedRuntime.start()` 双重钉住 `OPENWRITE_STUDIO_CONFIG_DIR=<state>/config`，避免回退读 `~/.config/openwrite` 默认本地 512 维向量档案。
+  - 重构 `embedding_runtime.py` 与 `project_search.py`：本地模型加载改为按缓存键加锁并在守护线程上施加硬超时；`finalize_storages()` 施加超时保护且 `_run_async` 采用有界关闭，彻底消除模型下载/收尾挂死后永久占用 `_LIGHTRAG_RUNTIME_LOCK` 导致的 `LIGHTRAG_INDEX_BUSY`。
+- **修复本地回环通信偶发 `read ECONNRESET` 断连与选区修订报错模糊（[#190](https://github.com/LiPu-jpg/Openwrite/issues/190)，Core 5.8.35 + Bridge）**：
+  - Core `studio_http.py` 所有 HTTP 响应统一返回 `Connection: close`，并加固 `OpenWriteStudioServer`（`daemon_threads = True`、`allow_reuse_address = True`、`request_queue_size = 64`），避免 Python HTTP/1.0 服务端与 Node undici keep-alive 连接池冲突。
+  - Bridge `StudioClient`、`domain.ts` 代理与 `ManagedRuntime` 回环请求全部携带 `Connection: close`；`probeLiveness` 正确释放响应体并在偶发 `ECONNRESET`/`UND_ERR_SOCKET` 时先重试一次而非直接杀掉健康后端；仅对严格幂等的 `GET`/`HEAD` 在偶发 socket reset 时自动重试一次（`POST`/`PUT` 绝不自动重放）。
+  - 优化 `novel_revision(action="create", source="selection")` 缺少 `start`/`end` 时的错误提示，明确说明 0 基字符偏移及按审校问题修订时应使用 `source="review"` + `issue_ids`。
+- **维护三大联动插件适配（`dsh-ops@0.5.11`、`@ebony-vinyl/dsh-our-free-model@3.2.6`、`@fuxi-ailabs/dsh-dog@2.0.0-alpha.2`）**：
+  - `companions.mjs` 兼容判定完全对齐 `dsh-app-boot` 的 `unmetRequirements` 语义：`engines.dsh` 单独决定，否则逐条独立校验每个 `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` peer（逻辑与 `&&`，修复多 peer `||` 拼接优先级缺陷，并支持 peer 中的 `workspace:^/~/*`）；`resolveHostVersion` 补充 Electron 桌面端祖先 `node_modules/@deepseek-ai/dsh` 解析。
+  - `presets/openwrite/ops-integration.mjs` 改为优先从安装 `dsh-ops` 的 profile 解析 `dsh-ops/integration`（修复 pnpm 严格隔离下裸导入失败），并捕获 `apply` 异常避免拖垮主预设；已在 `dsh 0.3.0-rc.5` 下实测加载 `dsh-ops@0.5.11`（3 个常驻工具 + 渐进发现）。
+  - `packages/studio-panel/src/client/companions.tsx` 区分 `loading` 与 `absent` 状态（修复 404 时同时显示“正在读取”与“未提供本地转发”），始终携带 `credentials: 'same-origin'`，并拦截 `dsh-our-free-model@3.2.6` 未配置完成时返回的 `<forward-port>` / `<forward-key>` 占位符，防止写入无效模型档案。
 - **新增 `linux-arm64`（Linux aarch64）原生托管运行时并修复外部模式健康误报（[#188](https://github.com/LiPu-jpg/Openwrite/issues/188)）**：
   - `release/runtime-manifest.json` 新增 `linux-arm64` 官方校验条目（`uv-aarch64-unknown-linux-gnu` 与 `cpython-3.12.13+20260602-aarch64-unknown-linux-gnu`），经 `requirements.lock` `--only-binary :all: --require-hashes` 干跑验证全部依赖具备官方二进制轮子，Linux aarch64 不再被迫切到外部模式。
   - 修复 `mode: external` 下 `/studio-panel/runtime` 与 `/studio-panel/config.json` 盲目返回 `phase: ready` / `available: true` 的缺陷（同时修复带 `authToken` 时 `managed` 误报为 `true`）：现通过 `/api/health` 实时探测外部 Studio 可达性与鉴权状态；`127.0.0.1:4567` 拒绝连接时准确返回 `phase: error` 与 `available: false`，设置页「重试」按钮可重新探测并刷新状态，`StudioClient` 网络错误提示明确指引启动外部 Studio 或切回 `mode: managed`。

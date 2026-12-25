@@ -115,7 +115,7 @@ export async function probeExternalBackend(baseUrl, authToken, timeoutMs = EXTER
     }
     try {
         const target = new URL('/api/health', baseUrl.endsWith('/') ? baseUrl : baseUrl + '/');
-        const headers = {};
+        const headers = { Connection: 'close' };
         if (authToken !== undefined && authToken !== '')
             headers['Authorization'] = `Bearer ${authToken}`;
         const response = await fetch(target, { headers, signal: AbortSignal.timeout(timeoutMs) });
@@ -396,23 +396,31 @@ export class ManagedRuntime {
         const child = this.child;
         if (!child || child.exitCode !== null || child.signalCode !== null)
             return 'dead';
-        for (const budget of [HEALTH_PROBE_TIMEOUT_MS, HEALTH_PROBE_RETRY_MS]) {
+        const budgets = [HEALTH_PROBE_TIMEOUT_MS, HEALTH_PROBE_RETRY_MS];
+        for (let index = 0; index < budgets.length; index += 1) {
+            const budget = budgets[index];
             try {
                 const response = await fetch(connection.baseUrl + '/api/health', {
-                    headers: { Authorization: `Bearer ${connection.token}` },
+                    headers: { Authorization: `Bearer ${connection.token}`, Connection: 'close' },
                     signal: AbortSignal.timeout(budget),
                 });
+                await response.body?.cancel().catch(() => { });
                 return response.ok ? 'alive' : 'dead';
             }
             catch (error) {
-                // A refusal or a dead socket is positive evidence; anything else (the
-                // timeout we just imposed, DNS, reset) is not.
-                const code = error.code
-                    ?? error.cause?.code;
+                // A refusal or unresolvable host is positive evidence; a timeout or a
+                // transient socket reset (e.g. stale pooled connection) gets one retry
+                // before declaring the live backend dead (#190).
+                const err = error;
+                const code = err.code ?? err.cause?.code;
                 if (code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'EAI_AGAIN')
                     return 'dead';
                 if (error instanceof Error && error.name === 'TimeoutError')
                     continue;
+                const msg = `${err.message ?? ''} ${err.cause?.message ?? ''}`;
+                if (index === 0 && (code === 'ECONNRESET' || code === 'EPIPE' || code === 'UND_ERR_SOCKET' || code === 'UND_ERR_CLOSED' || /ECONNRESET|socket hang up|other side closed/i.test(msg))) {
+                    continue;
+                }
                 return 'dead';
             }
         }
@@ -832,7 +840,14 @@ export class ManagedRuntime {
             : ['-m', 'tools.managed_runtime'];
         const child = this.spawnFn(python, ['-I', ...(coreRoot ? ['-B'] : []), '-X', 'utf8', '-u', ...launch], {
             cwd: this.root, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-            env: buildChildEnv(process.env, { ...this.pythonLibraryEnv(), PYTHONNOUSERSITE: '1', PYTHONUTF8: '1' }),
+            env: buildChildEnv(process.env, {
+                ...this.pythonLibraryEnv(),
+                PYTHONNOUSERSITE: '1',
+                PYTHONUTF8: '1',
+                // Pin Studio's config directory to the managed state tree so any
+                // fallback ModelProfileStore() lookup stays consistent with managed profiles (#192).
+                OPENWRITE_STUDIO_CONFIG_DIR: join(this.root, 'state', 'config'),
+            }),
         });
         this.child = child;
         // Mirror stderr to state/logs/backend.log (last 64 KiB): a stuck backend
@@ -893,7 +908,7 @@ export class ManagedRuntime {
             signal.throwIfAborted();
             const connection = { baseUrl: `http://127.0.0.1:${port}`, token };
             const health = await fetch(connection.baseUrl + '/api/health', {
-                headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+                headers: { Authorization: `Bearer ${token}`, Connection: 'close' }, signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
             });
             const result = await health.json();
             if (!health.ok || result.core_version !== manifest.core_version || result.contract_version !== manifest.contract_version) {

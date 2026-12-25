@@ -3,6 +3,21 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve, win32 } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
+/** True when a fetch failure came from a transient loopback socket reset (e.g. stale keep-alive). */
+export function isTransientSocketReset(error) {
+    if (error === null || typeof error !== 'object')
+        return false;
+    const err = error;
+    const code = typeof err.code === 'string'
+        ? err.code
+        : typeof err.cause?.code === 'string'
+            ? err.cause.code
+            : '';
+    if (code === 'ECONNRESET' || code === 'EPIPE' || code === 'UND_ERR_SOCKET' || code === 'UND_ERR_CLOSED')
+        return true;
+    const message = `${typeof err.message === 'string' ? err.message : ''} ${typeof err.cause?.message === 'string' ? err.cause.message : ''}`;
+    return /ECONNRESET|socket hang up|other side closed/i.test(message);
+}
 /** Windows roots are case-insensitive and may use either separator. */
 export function workspaceRootsEqual(left, right, platform = process.platform) {
     const normalize = platform === 'win32'
@@ -236,12 +251,40 @@ export class StudioClient {
             // first call into a spurious network error carrying a misleading "the
             // server may have accepted the request" hint.
             const connection = await this.connect?.();
-            const signals = [AbortSignal.timeout(this.timeoutMs)];
-            if (signal !== undefined)
-                signals.push(signal);
             const target = connection ? new URL(url.pathname + url.search, connection.baseUrl) : url;
-            const headers = connection?.token ? { ...init.headers, Authorization: `Bearer ${connection.token}` } : init.headers;
-            const response = await fetch(target, { ...init, headers, signal: AbortSignal.any(signals) });
+            const baseHeaders = {
+                ...init.headers,
+                // Python's BaseHTTPServer closes every HTTP/1.0 connection; ask undici
+                // not to reuse pooled keep-alive sockets against loopback Studio (#190).
+                Connection: 'close',
+            };
+            if (connection?.token)
+                baseHeaders['Authorization'] = `Bearer ${connection.token}`;
+            const method = (init.method ?? 'GET').toUpperCase();
+            const idempotent = method === 'GET' || method === 'HEAD';
+            const perform = () => {
+                const signals = [AbortSignal.timeout(this.timeoutMs)];
+                if (signal !== undefined)
+                    signals.push(signal);
+                return fetch(target, { ...init, headers: baseHeaders, signal: AbortSignal.any(signals) });
+            };
+            let response;
+            try {
+                response = await perform();
+            }
+            catch (error) {
+                // Retry strictly idempotent reads once on a transient socket reset;
+                // POST/PUT mutations are never auto-replayed to avoid double writes.
+                if (idempotent && !signal?.aborted && isTransientSocketReset(error)) {
+                    await new Promise(resolve => setTimeout(resolve, 50));
+                    if (signal?.aborted)
+                        throw error;
+                    response = await perform();
+                }
+                else {
+                    throw error;
+                }
+            }
             const actual = response.headers.get('X-OpenWrite-Project-Path');
             if (response.ok && actual && this.context?.workspaceRoot) {
                 let expected;

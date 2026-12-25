@@ -800,3 +800,125 @@ test('a relay that cannot be resolved leaves the backend usable', async t => {
   assert.ok(connection.baseUrl)
   await runtime.dispose()
 })
+
+test('StudioClient sends Connection: close and retries only idempotent GET on transient ECONNRESET (#190)', async t => {
+  let getAttempts = 0
+  let postAttempts = 0
+  const seenHeaders = []
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    seenHeaders.push(init.headers)
+    if (String(url).endsWith('/api/read')) {
+      getAttempts += 1
+      if (getAttempts === 1) {
+        const err = new TypeError('fetch failed')
+        err.cause = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })
+        throw err
+      }
+      return new Response(JSON.stringify({ ok: true, data: { recovered: true } }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    postAttempts += 1
+    const err = new TypeError('fetch failed')
+    err.cause = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })
+    throw err
+  })
+  const client = new StudioClient({ baseUrl: 'http://127.0.0.1:4567', timeoutMs: 5_000 })
+  assert.deepEqual(await client.getJson('/api/read'), { recovered: true })
+  assert.equal(getAttempts, 2)
+  assert.equal(seenHeaders[0].Connection, 'close')
+  await assert.rejects(client.postJson('/api/write', { chapter_id: 'ch_001' }), error => error.code === 'NETWORK_ERROR')
+  assert.equal(postAttempts, 1, 'non-idempotent POST must never auto-retry on ECONNRESET')
+})
+
+test('probeLiveness retries once on transient ECONNRESET without killing a live backend (#190)', async t => {
+  const { root, artifacts } = await prepared(t)
+  let healthCalls = 0
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    if (String(url).includes('/api/health')) {
+      healthCalls += 1
+      assert.equal(init.headers.Connection, 'close')
+      if (healthCalls === 2) {
+        const err = new TypeError('fetch failed')
+        err.cause = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })
+        throw err
+      }
+      return new Response(JSON.stringify({ core_version: 'test-core', contract_version: 1 }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    return new Response('{}', { status: 404 })
+  })
+  const children = []
+  const spawnFn = (_cmd, _args, options) => {
+    assert.equal(options.env.OPENWRITE_STUDIO_CONFIG_DIR, join(root, 'state', 'config'))
+    const child = new EventEmitter()
+    child.stdin = new PassThrough()
+    child.stdout = new PassThrough()
+    child.stderr = new PassThrough()
+    child.exitCode = null
+    child.signalCode = null
+    child.kill = () => { child.exitCode = 1; child.emit('exit', 1, null) }
+    child.stdin.once('data', () => child.stdout.write(JSON.stringify({ port: 19292 }) + '\n'))
+    children.push(child)
+    return child
+  }
+  const runtime = new ManagedRuntime(root, artifacts, { spawn: spawnFn, delay: async () => undefined, restartLimit: 2, backoffMs: [1] })
+  t.after(() => runtime.dispose())
+  const first = await runtime.ensure()
+  assert.equal(children.length, 1)
+  // Second ensure hits transient ECONNRESET on healthCalls===2, retries on healthCalls===3, and preserves the live child.
+  const second = await runtime.ensure()
+  assert.equal(second.baseUrl, first.baseUrl)
+  assert.equal(children.length, 1, 'transient reset on /api/health must not kill and respawn the backend')
+  assert.equal(healthCalls, 3)
+})
+
+test('bridge supports dsh 0.3/0.4 auth=required + peer and 0.4 workspace environments.mainDirectory (#194)', async t => {
+  const { Context, Service } = await import('@deepseek-ai/cordis')
+  const bridge = await import('../lib/index.js')
+  const wsDir = await fixture(t)
+  const routes = []
+  class WebServerStub extends Service {
+    constructor(ctx) { super(ctx, 'webServer') }
+    register(route) { routes.push(route); return () => {} }
+  }
+  class WorkspaceRegistry04 extends Service {
+    constructor(ctx) { super(ctx, 'workspaceRegistry') }
+    environments = { mainDirectory: envId => envId === 'env_1' ? wsDir : undefined }
+    get(id) { return id === 'ws_04' ? { id, defaultEnvironmentId: 'env_1' } : undefined }
+  }
+  const ctx = new Context()
+  // dsh 0.3/0.4 connection has admit(), NOT requestRejection()
+  ctx.provide('connection', {
+    admit: ({ headers }) => headers.cookie === 'session=valid' ? { peer: { id: 'p' } } : { rejection: 401 },
+  })
+  await ctx.plugin(WebServerStub)
+  await ctx.plugin(WorkspaceRegistry04)
+  const scope = await ctx.plugin(bridge, bridge.Config({ baseUrl: 'http://127.0.0.1:4567' }))
+  for (const route of routes) {
+    assert.equal(route.auth, 'required', `${route.path} must declare auth=required`)
+  }
+  const apiRoute = routes.find(r => r.path === '/studio-panel/api')
+  assert.ok(apiRoute)
+  const seen = []
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    seen.push({ url: String(url), headers: init.headers })
+    return new Response(JSON.stringify({ ok: true, data: { profiles: [] } }), { status: 200, headers: { 'content-type': 'application/json' } })
+  })
+  const capture = () => {
+    const out = { status: 0, body: '' }
+    return { out, writeHead(s) { out.status = s }, write() {}, end(b) { if (b !== undefined) out.body = Buffer.from(b).toString('utf8') } }
+  }
+  // 1) Admitted peer on global model/profiles route (the exact #194 repro!)
+  const r1 = capture()
+  await apiRoute.handler({ method: 'GET', url: '/studio-panel/api/model/profiles', headers: {} }, r1, { id: 'peer-03' })
+  assert.equal(r1.out.status, 200)
+  assert.equal(seen[0].headers.connection, 'close')
+  // 2) 0.4.0 workspace resolution through environments.mainDirectory
+  const r2 = capture()
+  await apiRoute.handler({ method: 'GET', url: '/studio-panel/api/workspace', headers: { 'x-dsh-workspace-id': 'ws_04' } }, r2, { id: 'peer-04' })
+  assert.equal(r2.out.status, 200)
+  assert.equal(seen[1].headers['x-openwrite-workspace-root'], wsDir)
+  // 3) Unauthenticated direct call without peer rejects via connection.admit -> 401 (never throws 400!)
+  const r3 = capture()
+  await apiRoute.handler({ method: 'GET', url: '/studio-panel/api/model/profiles', headers: {} }, r3)
+  assert.equal(r3.out.status, 401)
+  await scope.dispose()
+})

@@ -126,3 +126,26 @@ test('the route refuses a write', async () => {
   await route.handler({ method: 'POST', headers: {} }, res)
   assert.equal(res.state.status, 405)
 })
+
+test('dsh 0.3/0.4 admits routes via auth=required + peer and connection.admit without requestRejection (#194)', async () => {
+  const route = await hostModelRoute({
+    agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }) },
+    connection: {
+      admit: ({ headers }) => headers.cookie === 'ok' ? { peer: { id: 'p1' } } : { rejection: 401 },
+    },
+  })
+  assert.equal(route.auth, 'required')
+  // Host-admitted peer (3rd argument passed by dsh-host-webserver >= 0.2.2-rc.2)
+  const viaPeer = fakeResponse()
+  await route.handler({ method: 'GET', headers: {} }, viaPeer, { id: 'peer-admitted' })
+  assert.equal(viaPeer.state.status, 200)
+  assert.equal(JSON.parse(viaPeer.state.body).model, 'deepseek-chat')
+  // Direct invocation without peer falls back to connection.admit
+  const admitted = fakeResponse()
+  await route.handler({ method: 'GET', url: '/studio-panel/host-model', headers: { cookie: 'ok' } }, admitted)
+  assert.equal(admitted.state.status, 200)
+  const denied = fakeResponse()
+  await route.handler({ method: 'GET', url: '/studio-panel/host-model', headers: {} }, denied)
+  assert.equal(denied.state.status, 401)
+  assert.equal(JSON.parse(denied.state.body).code, 'AUTHENTICATION_REQUIRED')
+})

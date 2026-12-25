@@ -99,11 +99,21 @@ interface FreeModelGateway {
  * cause that had not been established.
  */
 type GatewayRead =
+  | { kind: 'loading' }
   | { kind: 'ok', gateway: FreeModelGateway }
   | { kind: 'absent' }
   | { kind: 'unavailable', status: number }
   | { kind: 'unreadable', detail: string }
   | { kind: 'shape', detail: string }
+
+/**
+ * dsh-our-free-model returns template strings (`<forward-port>`, `<forward-key>`)
+ * when local forward is configured only partially; never write placeholders as a
+ * live OpenWrite model profile.
+ */
+function hasGatewayPlaceholder(value: string): boolean {
+  return /<[^>\s]+>/.test(value)
+}
 
 export async function fetchCompanions(signal?: AbortSignal): Promise<CompanionStatus | null> {
   const response = await fetch('/studio-panel/companions', signal === undefined ? undefined : { signal })
@@ -119,7 +129,10 @@ export async function fetchCompanions(signal?: AbortSignal): Promise<CompanionSt
 async function readFreeModelGateway(signal?: AbortSignal): Promise<GatewayRead> {
   let response: Response
   try {
-    response = await fetch('/api/our-free-model/clients', signal === undefined ? undefined : { signal, credentials: 'same-origin' })
+    response = await fetch('/api/our-free-model/clients', {
+      credentials: 'same-origin',
+      ...(signal === undefined ? {} : { signal }),
+    })
   } catch (cause) {
     if (signal?.aborted === true) return { kind: 'absent' }
     return { kind: 'unreadable', detail: cause instanceof Error ? cause.message : String(cause) }
@@ -230,7 +243,7 @@ function gatewayProfile(gateway: FreeModelGateway, model: string, existing?: Rec
 }
 
 export function CompanionSection({ status }: { status: CompanionStatus | null }): JSX.Element | null {
-  const [read, setRead] = useState<GatewayRead>({ kind: 'absent' })
+  const [read, setRead] = useState<GatewayRead>({ kind: 'loading' })
   const [model, setModel] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -242,12 +255,14 @@ export function CompanionSection({ status }: { status: CompanionStatus | null })
   useEffect(() => {
     if (!usable) return
     const controller = new AbortController()
-    setRead({ kind: 'absent' })
+    setRead({ kind: 'loading' })
     void readFreeModelGateway(controller.signal).then(setRead).catch(() => setRead({ kind: 'absent' }))
     return () => controller.abort()
   }, [usable])
   const gateway = read.kind === 'ok' ? read.gateway : null
-  const gatewayReady = gateway !== null && gateway.running && gateway.baseUrl.trim() !== ''
+  const gatewayUrlMissing = gateway !== null && gateway.running && (gateway.baseUrl.trim() === '' || hasGatewayPlaceholder(gateway.baseUrl))
+  const gatewayKeyMissing = gateway !== null && gateway.running && !gatewayUrlMissing && hasGatewayPlaceholder(gateway.key)
+  const gatewayReady = gateway !== null && gateway.running && !gatewayUrlMissing && !gatewayKeyMissing
   useEffect(() => {
     const models = gateway?.models ?? []
     const first = models[0]
@@ -331,13 +346,14 @@ export function CompanionSection({ status }: { status: CompanionStatus | null })
     </li>)}</ul>
     <p className={css.hint}>如果这些开源联动插件帮到了你的创作，欢迎点开仓库顺手给项目和 OpenWrite 点一颗 ★ Star 支持作者持续维护。</p>
     {usable && <div>
-      {read.kind === 'absent' && gateway === null && <p>正在读取免费模型网关…</p>}
+      {read.kind === 'loading' && <p>正在读取免费模型网关…</p>}
       {read.kind === 'absent' && <p>免费模型插件没有提供本地转发：请到「设置 → Our Free Model → 本地转发」打开后再接入。</p>}
       {read.kind === 'unavailable' && <p>{`免费模型的网关读取失败（HTTP ${read.status}）。请重试；持续失败请查看该插件的设置页。`}</p>}
       {read.kind === 'unreadable' && <p>{`免费模型的网关读取失败：${read.detail}`}</p>}
       {read.kind === 'shape' && <p>{`免费模型的网关返回了无法识别的内容：${read.detail}`}</p>}
       {gateway !== null && !gateway.running && <p>免费模型的本地转发没有开启：请到「设置 → Our Free Model → 本地转发」打开后再接入。</p>}
-      {gateway !== null && gateway.running && gateway.baseUrl.trim() === '' && <p>免费模型网关没有返回可用地址，请到该插件设置页检查本地转发。</p>}
+      {gatewayUrlMissing && <p>免费模型网关没有返回可用地址，请到该插件设置页检查本地转发。</p>}
+      {gatewayKeyMissing && <p>免费模型网关尚未生成转发密钥，请先到「设置 → Our Free Model → 本地转发」完成配置后再接入。</p>}
       {gatewayReady && <>
         <p>{`本地网关 ${gatewayEndpoint(gateway.baseUrl)} 已就绪，可用模型 ${gateway.models.length} 个。`}</p>
         <p>{`当前全局路由：${routeSummary(routes)}（作品内 model_routes 优先）`}</p>

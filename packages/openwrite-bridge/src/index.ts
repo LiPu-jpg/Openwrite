@@ -106,9 +106,23 @@ export function apply(ctx: Context, config: Config) {
   // registry (null) fails closed in the domain, and ctx.inject(['webServer',
   // ...]) would silently never fire if we inject-required a second service.
   const resolveWorkspace = (workspaceId: string): string | undefined | null => {
-    const registry = ctx.get('workspaceRegistry')
+    const registry = ctx.get('workspaceRegistry') as {
+      get?: (id: WorkspaceId) => { path?: string; defaultEnvironmentId?: string } | undefined
+      environments?: { mainDirectory?: (environmentId: string) => string | undefined }
+    } | undefined
     if (registry === undefined) return null
-    return registry.get(workspaceId as WorkspaceId)?.path
+    const workspace = registry.get?.(workspaceId as WorkspaceId)
+    if (workspace === undefined) return undefined
+    if (typeof workspace.path === 'string' && workspace.path !== '') return workspace.path
+    // dsh 0.4.0+ moved a workspace's main directory onto its owned environment.
+    if (typeof workspace.defaultEnvironmentId === 'string' && workspace.defaultEnvironmentId !== '') {
+      try {
+        return registry.environments?.mainDirectory?.(workspace.defaultEnvironmentId)
+      } catch {
+        return undefined
+      }
+    }
+    return undefined
   }
   // The relay onto the host's own model directory. It is created lazily: a
   // host that composes no `llm` service still loads the plugin, it just offers
@@ -196,9 +210,43 @@ export function apply(ctx: Context, config: Config) {
         return created === undefined ? undefined : { url: created.baseUrl(), token: created.token() }
       } },
   ) : undefined
-  const authorizeRequest = (headers: Record<string, string | string[] | undefined>): number | undefined => {
-    const connection = ctx.get('connection')
-    return connection ? connection.requestRejection({ headers }) : 503
+  const authorizeRequest = (
+    headers: Record<string, string | string[] | undefined>,
+    req?: { method?: string; url?: string },
+    peer?: unknown,
+  ): number | undefined => {
+    // dsh >= 0.2.2-rc.2 / 0.3.x / 0.4.x enforces `auth: 'required'` inside
+    // dsh-host-webserver and passes the admitted Peer as the third handler arg.
+    if (peer !== undefined && peer !== null && typeof peer === 'object') return undefined
+    const connection = ctx.get('connection') as {
+      requestRejection?: (input: { headers: Record<string, string | string[] | undefined> }) => number | undefined
+      admit?: (input: {
+        headers: Record<string, string | string[] | undefined>
+        method: string
+        url: URL
+        transport: 'http'
+      }) => { rejection?: number; peer?: unknown } | undefined
+    } | undefined
+    if (connection === undefined || connection === null) return 503
+    if (typeof connection.requestRejection === 'function') {
+      return connection.requestRejection({ headers })
+    }
+    if (typeof connection.admit === 'function') {
+      let url: URL
+      try { url = new URL(req?.url ?? '/', 'http://localhost') } catch { return 400 }
+      const admission = connection.admit({
+        headers,
+        method: req?.method ?? 'GET',
+        url,
+        transport: 'http',
+      })
+      if (admission !== undefined && admission !== null && typeof admission === 'object') {
+        if (typeof admission.rejection === 'number') return admission.rejection
+        if (admission.peer !== undefined && admission.peer !== null) return undefined
+      }
+      return 401
+    }
+    return 503
   }
   const probeExternal = config.mode === 'external'
     ? () => probeExternalBackend(config.baseUrl, config.authToken)
@@ -215,37 +263,47 @@ export function apply(ctx: Context, config: Config) {
       : config.authToken ? { connect: async () => ({ baseUrl: config.baseUrl, token: config.authToken }) } : {}),
   })
   ctx.effect(() => () => runtime?.dispose(), 'openwrite: owned runtime cleanup')
-  ctx.inject(['webServer'], webCtx => webCtx.effect(() => webCtx.webServer.register({
-    kind: 'exact', path: '/studio-panel/runtime', handler: async (req, res) => {
-      const respond = (code: number, data: unknown) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)) }
-      const rejection = authorizeRequest(req.headers)
-      if (rejection !== undefined) { respond(rejection, { error: 'dsh browser authentication required', message: 'dsh browser authentication required', code: 'AUTHENTICATION_REQUIRED' }); return }
-      if (req.method === 'GET') {
-        respond(200, runtime ? runtime.status() : (await probeExternal!()).status)
-        return
-      }
-      if (req.method !== 'POST' || req.headers['x-openwrite-studio'] !== '1') { respond(405, { error: 'Method not allowed', message: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' }); return }
-      const chunks: Buffer[] = []
-      let size = 0
-      // Answering 413 while still iterating `req` resets the connection, so the
-      // client sees a truncated response. Drain first, then respond.
-      let tooLarge = false
-      for await (const chunk of req) {
-        size += chunk.length
-        if (size > 1024) { tooLarge = true; break }
-        chunks.push(Buffer.from(chunk))
-      }
-      if (tooLarge) { respond(413, { error: 'Request too large', message: 'Request too large', code: 'REQUEST_TOO_LARGE' }); return }
-      try {
-        const action = JSON.parse(Buffer.concat(chunks).toString()).action
-        if (action === 'cancel') await runtime?.cancel()
-        else if (action === 'prepare' || action === 'retry') {
-          if (runtime) void runtime.ensure().catch(() => {})
-          else { respond(200, (await probeExternal!()).status); return }
-        } else { respond(400, { error: 'Unknown action', message: 'Unknown action', code: 'INVALID_ACTION' }); return }
-        respond(202, runtime ? runtime.status() : (await probeExternal!()).status)
-      } catch { respond(400, { error: 'Invalid request', message: 'Invalid request', code: 'INVALID_INPUT' }) }
-    },
-  }), 'openwrite: runtime controls'))
+  ctx.inject(['webServer'], webCtx => {
+    const runtimeRoute = {
+      kind: 'exact' as const,
+      path: '/studio-panel/runtime',
+      auth: 'required',
+      handler: async (
+        req: Parameters<Parameters<typeof webCtx.webServer.register>[0]['handler']>[0],
+        res: Parameters<Parameters<typeof webCtx.webServer.register>[0]['handler']>[1],
+        peer?: unknown,
+      ) => {
+        const respond = (code: number, data: unknown) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)) }
+        const rejection = authorizeRequest(req.headers, req, peer)
+        if (rejection !== undefined) { respond(rejection, { error: 'dsh browser authentication required', message: 'dsh browser authentication required', code: 'AUTHENTICATION_REQUIRED' }); return }
+        if (req.method === 'GET') {
+          respond(200, runtime ? runtime.status() : (await probeExternal!()).status)
+          return
+        }
+        if (req.method !== 'POST' || req.headers['x-openwrite-studio'] !== '1') { respond(405, { error: 'Method not allowed', message: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' }); return }
+        const chunks: Buffer[] = []
+        let size = 0
+        // Answering 413 while still iterating `req` resets the connection, so the
+        // client sees a truncated response. Drain first, then respond.
+        let tooLarge = false
+        for await (const chunk of req) {
+          size += chunk.length
+          if (size > 1024) { tooLarge = true; break }
+          chunks.push(Buffer.from(chunk))
+        }
+        if (tooLarge) { respond(413, { error: 'Request too large', message: 'Request too large', code: 'REQUEST_TOO_LARGE' }); return }
+        try {
+          const action = JSON.parse(Buffer.concat(chunks).toString()).action
+          if (action === 'cancel') await runtime?.cancel()
+          else if (action === 'prepare' || action === 'retry') {
+            if (runtime) void runtime.ensure().catch(() => {})
+            else { respond(200, (await probeExternal!()).status); return }
+          } else { respond(400, { error: 'Unknown action', message: 'Unknown action', code: 'INVALID_ACTION' }); return }
+          respond(202, runtime ? runtime.status() : (await probeExternal!()).status)
+        } catch { respond(400, { error: 'Invalid request', message: 'Invalid request', code: 'INVALID_INPUT' }) }
+      },
+    }
+    return webCtx.effect(() => webCtx.webServer.register(runtimeRoute as Parameters<typeof webCtx.webServer.register>[0]), 'openwrite: runtime controls')
+  })
   ctx.inject(['webServer'], webCtx => domain.registerWebRoutes(webCtx))
 }

@@ -24,6 +24,12 @@ export declare const WRITABLE_PATH_RE: RegExp;
  * Every other proxied path stays fail-closed on a missing workspace id.
  */
 export declare const GLOBAL_PATHS: Set<string>;
+interface ProxyRequest {
+    method?: string;
+    url?: string;
+    headers?: Record<string, string | string[] | undefined>;
+    [Symbol.asyncIterator]?: () => AsyncIterableIterator<Buffer | string>;
+}
 declare module '@deepseek-ai/cordis' {
     interface Context {
         novelDomain: NovelDomainService;
@@ -31,7 +37,7 @@ declare module '@deepseek-ai/cordis' {
 }
 export interface NovelDomainOptions {
     outputDir?: string;
-    authorizeRequest?: (headers: Record<string, string | string[] | undefined>) => number | undefined;
+    authorizeRequest?: (headers: Record<string, string | string[] | undefined>, req?: ProxyRequest, peer?: unknown) => number | undefined;
     connect?: () => Promise<BackendConnection>;
     /** Explicit managed vs external mode; defaults to `connect !== undefined` for direct test callers. */
     managed?: boolean;
@@ -102,3 +108,4 @@ export declare class NovelDomainService extends Service {
     registerWebRoutes(ctx: Context): void;
     private createProxyHandler;
 }
+export {};

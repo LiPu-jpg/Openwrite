@@ -136,6 +136,39 @@ async function presetDiagnosis(presetCtx) {
   return typeof row?.broken === 'string' && row.broken !== '' ? row.broken : null
 }
 
+/**
+ * Browser-authentication check compatible with every supported DSH host line:
+ * - dsh >= 0.2.2-rc.2 / 0.3.x / 0.4.x: `dsh-host-webserver` enforces `auth: 'required'`
+ *   before invoking the route handler and passes the admitted `peer` as the third argument.
+ *   If a handler is called directly without `peer`, fall back to `connection.admit(...)`.
+ * - dsh 0.1.x - 0.2.2-rc.1: `connection.requestRejection({ headers })` decides admission.
+ * - Unknown / absent connection service fails closed with 503.
+ */
+export function authorizeHttpRequest(webCtx, req, peer) {
+  if (peer !== undefined && peer !== null && typeof peer === 'object') return undefined
+  const connection = webCtx.get('connection')
+  if (!connection) return 503
+  if (typeof connection.requestRejection === 'function') {
+    return connection.requestRejection({ headers: req?.headers ?? {} })
+  }
+  if (typeof connection.admit === 'function') {
+    let url
+    try { url = new URL(req?.url ?? '/', 'http://localhost') } catch { return 400 }
+    const admission = connection.admit({
+      headers: req?.headers ?? {},
+      method: req?.method ?? 'GET',
+      url,
+      transport: 'http',
+    })
+    if (admission && typeof admission === 'object') {
+      if (typeof admission.rejection === 'number') return admission.rejection
+      if (admission.peer !== undefined && admission.peer !== null) return undefined
+    }
+    return 401
+  }
+  return 503
+}
+
 /** Keep legacy filesystem presets and resolve durable session identities on upgrade. */
 export async function apply(ctx) {
   const home = resolveDshHome()
@@ -240,20 +273,18 @@ export async function apply(ctx) {
   // host version, the companion inventory and the host's model selection.
   ctx.inject(['webServer'], webCtx => webCtx.effect(() => {
     webCtx.webServer.register({
-      kind: 'exact', path: '/studio-panel/companions', handler: async (req, res) => {
+      kind: 'exact', path: '/studio-panel/companions', auth: 'required', handler: async (req, res, peer) => {
         const respond = (code, data) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)) }
-        const connection = webCtx.get('connection')
-        const rejection = connection ? connection.requestRejection({ headers: req.headers }) : 503
+        const rejection = authorizeHttpRequest(webCtx, req, peer)
         if (rejection !== undefined) { respond(rejection, { error: 'dsh browser authentication required', message: 'dsh browser authentication required', code: 'AUTHENTICATION_REQUIRED' }); return }
         if (req.method !== 'GET') { respond(405, { error: 'Method not allowed', message: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' }); return }
         respond(200, await companionSummary(home) ?? { host: null, dog: { installed: false, usable: false, version: null, reason: null }, ops: { installed: false, usable: false, version: null, reason: null }, freeModel: { installed: false, usable: false, version: null, reason: null } })
       },
     }, 'openwrite: companion status')
     webCtx.webServer.register({
-      kind: 'exact', path: '/studio-panel/host-model', handler: async (req, res) => {
+      kind: 'exact', path: '/studio-panel/host-model', auth: 'required', handler: async (req, res, peer) => {
         const respond = (code, data) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)) }
-        const connection = webCtx.get('connection')
-        const rejection = connection ? connection.requestRejection({ headers: req.headers }) : 503
+        const rejection = authorizeHttpRequest(webCtx, req, peer)
         if (rejection !== undefined) { respond(rejection, { error: 'dsh browser authentication required', message: 'dsh browser authentication required', code: 'AUTHENTICATION_REQUIRED' }); return }
         if (req.method !== 'GET') { respond(405, { error: 'Method not allowed', message: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' }); return }
         respond(200, hostModelSelection(ctx))

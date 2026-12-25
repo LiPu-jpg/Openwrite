@@ -565,3 +565,121 @@ test('the host companion summary resolves the dsh-ops plan it will mount', async
     residentNames: 2,
   })
 })
+
+test('engines.dsh decides alone like dsh-app-boot, and multi-peer OR ranges use logical AND', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'openwrite-companions-030-'))
+  t.after(async () => await rm(home, { recursive: true, force: true }))
+  // Real @fuxi-ailabs/dsh-dog@2.0.0-alpha.2 declares engines.dsh alongside peerDependencies,
+  // dsh-ops@0.5.11 declares >=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0,
+  // @ebony-vinyl/dsh-our-free-model@3.2.6 declares ^0.3.0-rc.1 on three dsh-* peers.
+  await writeProfile(home, 'web', {
+    bundles: ['@deepseek-ai/dsh-base', 'dsh-openwrite', '@fuxi-ailabs/dsh-dog', 'dsh-ops', '@ebony-vinyl/dsh-our-free-model'],
+    packages: {
+      '@fuxi-ailabs/dsh-dog': {
+        version: '2.0.0-alpha.2',
+        engines: { dsh: '>=0.2.1-0 <0.3.0-0' },
+        peerDependencies: { '@deepseek-ai/dsh-agent': '>=0.2.1-0 <0.4.0-0' },
+      },
+      '@ebony-vinyl/dsh-our-free-model': {
+        version: '3.2.6',
+        peerDependencies: {
+          '@deepseek-ai/dsh-llm': '^0.3.0-rc.1',
+          '@deepseek-ai/dsh-commands': '^0.3.0-rc.1',
+          '@deepseek-ai/dsh-credentials': '^0.3.0-rc.1',
+        },
+      },
+    },
+  })
+  await writeOpsPackage(home, '0.5.11', '>=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0')
+
+  const on030 = await detectCompanions(home, { hostVersion: '0.3.0-rc.5' })
+  assert.equal(on030.ops.usable, true, 'dsh-ops 0.5.11 must be usable on 0.3.0-rc.5')
+  assert.equal(on030.freeModel.usable, true, 'dsh-our-free-model 3.2.6 must be usable on 0.3.0-rc.5')
+  assert.equal(on030.dog.usable, false, 'dsh-dog engines.dsh <0.3.0-0 must override wider peerDependencies')
+  assert.match(on030.dog.reason, /engines\.dsh.*excludes dsh 0\.3\.0-rc\.5/)
+
+  const on022 = await detectCompanions(home, { hostVersion: '0.2.2-rc.5' })
+  assert.equal(on022.dog.usable, true, 'dsh-dog engines.dsh covers 0.2.2-rc.5')
+  assert.equal(on022.ops.usable, false, 'dsh-ops 0.5.11 >=0.2.3-0 excludes 0.2.2-rc.5')
+  assert.equal(on022.freeModel.usable, false, 'dsh-our-free-model 3.2.6 ^0.3.0-rc.1 excludes 0.2.2-rc.5')
+
+  const on040 = await detectCompanions(home, { hostVersion: '0.4.0-alpha.1' })
+  assert.equal(on040.ops.usable, false)
+  assert.equal(on040.freeModel.usable, false)
+  assert.equal(on040.dog.usable, false)
+
+  // Verify logical AND across two peers that each contain `||`:
+  // peer A: `0.1.0 || 0.2.0`, peer B: `0.2.0 || 0.3.0` -> intersection is ONLY `0.2.0`.
+  // Joining with space (`0.1.0 || 0.2.0 0.2.0 || 0.3.0`) used to falsely accept 0.1.0 and 0.3.0.
+  const andHome = await mkdtemp(join(tmpdir(), 'openwrite-companions-and-'))
+  t.after(async () => await rm(andHome, { recursive: true, force: true }))
+  await writeProfile(andHome, 'web', {
+    bundles: ['@ebony-vinyl/dsh-our-free-model'],
+    packages: {
+      '@ebony-vinyl/dsh-our-free-model': {
+        version: '3.2.6',
+        peerDependencies: {
+          '@deepseek-ai/dsh-llm': '0.1.0 || 0.2.0',
+          '@deepseek-ai/dsh-commands': '0.2.0 || 0.3.0',
+        },
+      },
+    },
+  })
+  assert.equal((await detectCompanions(andHome, { hostVersion: '0.1.0' })).freeModel.usable, false)
+  assert.equal((await detectCompanions(andHome, { hostVersion: '0.2.0' })).freeModel.usable, true)
+  assert.equal((await detectCompanions(andHome, { hostVersion: '0.3.0' })).freeModel.usable, false)
+})
+
+test('resolveHostVersion finds Electron desktop host packages in ancestor node_modules', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'openwrite-companions-desktop-'))
+  t.after(async () => await rm(home, { recursive: true, force: true }))
+  await mkdir(join(home, 'profiles'), { recursive: true })
+  const appRoot = join(home, 'app')
+  await mkdir(join(appRoot, 'node_modules', '@deepseek-ai', 'dsh'), { recursive: true })
+  await mkdir(join(appRoot, 'electron'), { recursive: true })
+  await writeFile(join(appRoot, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'),
+    JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.3.0-rc.5' }) + '\n')
+  await writeFile(join(appRoot, 'electron', 'main.js'), '// desktop launcher\n')
+  const previous = process.argv[1]
+  process.argv[1] = join(appRoot, 'electron', 'main.js')
+  try {
+    assert.equal(await resolveHostVersion(home), '0.3.0-rc.5')
+  } finally {
+    process.argv[1] = previous
+  }
+})
+
+test('ops-integration resolves dsh-ops/integration from the owning profile under pnpm isolation', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'openwrite-ops-isolation-'))
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  t.after(async () => {
+    if (previous === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previous
+    await rm(home, { recursive: true, force: true })
+  })
+  await writeProfile(home, 'web', {
+    bundles: ['@deepseek-ai/dsh-base', 'dsh-openwrite', 'dsh-ops'],
+    packages: { 'dsh-ops': { version: '0.5.11' } },
+  })
+  const directory = join(home, 'profiles', 'web', 'node_modules', 'dsh-ops')
+  await mkdir(join(directory, 'lib', 'integration'), { recursive: true })
+  await writeFile(join(directory, 'package.json'), JSON.stringify({
+    name: 'dsh-ops', version: '0.5.11',
+    exports: { './integration': './lib/integration/index.js' },
+    peerDependencies: { '@deepseek-ai/dsh': '>=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0' },
+  }) + '\n')
+  await writeFile(join(directory, 'lib', 'integration', 'index.js'),
+    'export function integration(options) { return { name: "ops-from-profile", apply(ctx) { ctx.appliedOptions = options } } }\n')
+  const { apply } = await import('../presets/openwrite/ops-integration.mjs')
+  const ctx = { effect() {} }
+  await apply(ctx)
+  assert.deepEqual(ctx.appliedOptions, {
+    preset: 'openwrite',
+    files: true,
+    discovery: true,
+    presentation: 'native',
+    replaceOfficial: false,
+    shell: false,
+  })
+})

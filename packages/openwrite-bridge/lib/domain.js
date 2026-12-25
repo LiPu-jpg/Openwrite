@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { Service } from '@deepseek-ai/cordis';
-import { StudioClient, StudioError, workspaceRootHeaders, workspaceRootsEqual, mutationAffectsState } from './client.js';
+import { StudioClient, StudioError, isTransientSocketReset, workspaceRootHeaders, workspaceRootsEqual, mutationAffectsState } from './client.js';
 import { workspaceContextFromExec } from './tools.js';
 export const CONFIG_ROUTE = '/studio-panel/config.json';
 export const API_PROXY_ROUTE = '/studio-panel/api';
@@ -438,14 +438,21 @@ export class NovelDomainService extends Service {
         sendJson(res, rejection.status, { error: rejection.message, code: rejection.code });
     }
     registerWebRoutes(ctx) {
-        const register = route => ctx.webServer.register({ ...route, handler: (req, res) => {
-                const rejection = this.authorizeRequest?.(req.headers);
-                if (rejection !== undefined) {
-                    sendJson(res, rejection, { error: 'dsh browser authentication required' });
-                    return;
-                }
-                return route.handler(req, res);
-            } });
+        const register = route => {
+            const guarded = {
+                ...route,
+                auth: 'required',
+                handler: (req, res, peer) => {
+                    const rejection = this.authorizeRequest?.(req.headers ?? {}, req, peer);
+                    if (rejection !== undefined) {
+                        sendJson(res, rejection, { error: 'dsh browser authentication required' });
+                        return;
+                    }
+                    return route.handler(req, res, peer);
+                },
+            };
+            return ctx.webServer.register(guarded);
+        };
         // These responses belong to this webServer injection scope. Removing a
         // route does not close requests already handled by it; end them explicitly
         // so EventSource reconnects to the newly mounted plugin after a reload.
@@ -747,6 +754,9 @@ export class NovelDomainService extends Service {
             try {
                 const headers = {
                     accept: 'application/json',
+                    // Studio's Python HTTP/1.0 server closes sockets after every response;
+                    // disable keep-alive reuse so Node's pool never writes onto a closing socket (#190).
+                    connection: 'close',
                     // A global path carries no workspace identity at all: the Core reads
                     // a blank root header as "legacy mode" and serves the request from
                     // the root app, whose model library is the user's global one.
@@ -764,12 +774,26 @@ export class NovelDomainService extends Service {
                 const connection = await this.connect?.();
                 if (connection?.token)
                     headers['authorization'] = `Bearer ${connection.token}`;
-                const upstream = await fetch(new URL(`/api${sub}`, connection?.baseUrl ?? this.baseUrl), {
+                const target = new URL(`/api${sub}`, connection?.baseUrl ?? this.baseUrl);
+                const fetchOnce = () => fetch(target, {
                     method,
                     headers,
                     ...(body !== undefined ? { body: new Uint8Array(body) } : {}),
                     signal: AbortSignal.any([lifetime, AbortSignal.timeout(PROXY_TIMEOUT_MS)]),
                 });
+                let upstream;
+                try {
+                    upstream = await fetchOnce();
+                }
+                catch (error) {
+                    // Only retry strictly idempotent reads on a transient loopback reset.
+                    if (!isWrite && !lifetime.aborted && isTransientSocketReset(error)) {
+                        upstream = await fetchOnce();
+                    }
+                    else {
+                        throw error;
+                    }
+                }
                 if (lifetime.aborted)
                     return;
                 const actualRoot = upstream.headers.get('X-OpenWrite-Project-Path');

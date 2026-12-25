@@ -234,3 +234,27 @@ test('a gateway route that answers differently keeps its own cause', async () =>
     view.unmount()
   }
 })
+
+test('404 gateway shows absent guidance without also showing the loading state', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes('/api/our-free-model/clients')) return new Response('not found', { status: 404 })
+    throw new Error(`unexpected fetch ${String(input)}`)
+  }))
+  const view = render(<CompanionSection status={status} />)
+  await waitFor(() => expect(screen.getByText(/免费模型插件没有提供本地转发/)).toBeTruthy())
+  expect(screen.queryByText(/正在读取免费模型网关/)).toBeNull()
+  view.unmount()
+})
+
+test('placeholder forward key or port from dsh-our-free-model is rejected instead of written', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes('/api/our-free-model/clients')) {
+      return new Response(JSON.stringify({ running: true, baseUrl: 'http://127.0.0.1:8326', key: '<forward-key>', models: ['deepseek-v4-flash-free'] }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    throw new Error(`unexpected fetch ${String(input)}`)
+  }))
+  const view = render(<CompanionSection status={status} />)
+  await waitFor(() => expect(screen.getByText(/尚未生成转发密钥/)).toBeTruthy())
+  expect(screen.queryByRole('button', { name: /写入 OpenWrite 模型配置/ })).toBeNull()
+  view.unmount()
+})

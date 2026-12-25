@@ -1337,8 +1337,9 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
         // anything else (including an omitted source) stays on from-review.
         if (args.source === 'selection') {
         if (args.chapter_id === undefined) throw new Error('chapter_id is required for novel_revision(action="create", source="selection")')
-        if (args.start === undefined) throw new Error('start is required for novel_revision(action="create", source="selection")')
-        if (args.end === undefined) throw new Error('end is required for novel_revision(action="create", source="selection")')
+        if (args.start === undefined || args.end === undefined) {
+          throw new Error('start and end (0-based character offsets from novel_doc) are required for novel_revision(action="create", source="selection"); if revising from review findings, use source="review" with issue_ids instead')
+        }
               const client = clientFor(exec)
               if (!CHAPTER_ID_PATTERN.test(args.chapter_id)) throw new Error(`chapter_id must match ch_<digits>, got "${args.chapter_id}"`)
               const body: JsonObject = { chapter_id: args.chapter_id, start: args.start, end: args.end }

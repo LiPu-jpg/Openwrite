@@ -99,6 +99,21 @@ jobs:
             # rc.5 was published on Nov 18; keep a cutoff so a later 0.2.2 build
             # cannot leak into this leg.
             before: '2026-11-19T00:00:00Z'
+          - host: '0.3.0-rc.1'
+            # 0.3.0-rc.1 was published on Dec 12 (cordis ~4.2.0, React 19).
+            before: '2026-12-13T00:00:00Z'
+          - host: '0.3.0-rc.2'
+            before: '2026-12-15T00:00:00Z'
+          - host: '0.3.0-rc.3'
+            before: '2026-12-17T00:00:00Z'
+          - host: '0.3.0-rc.4'
+            before: '2026-12-18T00:00:00Z'
+          - host: '0.3.0-rc.5'
+            # 0.3.0-rc.5 landed on Dec 23 08:53Z, before 0.4.0-alpha.1 at 14:38Z.
+            before: '2026-12-23T14:00:00Z'
+          - host: '0.4.0-alpha.1'
+            # 0.4.0-alpha.1 landed on Dec 23 14:38Z (cordis 4.2.2-alpha.3, workspace environments).
+            before: '2026-12-24T00:00:00Z'
           - host: '0.1.7-rc.2'
             # rc.2 was published on Sep 24 and 0.2.0-rc.1 followed on Sep 28;
             # the cutoff keeps this leg on the 0.1.7 batch.
