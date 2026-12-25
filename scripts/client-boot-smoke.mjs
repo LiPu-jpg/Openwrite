@@ -152,11 +152,40 @@ try {
   await directoryDialog.waitFor({ state: 'hidden', timeout: 10000 })
 
   const presetButton = page.locator('[data-slot="conversation.hero.agentPreset"] button').first()
+  const presetItem = page.getByText('OpenWrite 创作', { exact: true }).first()
   await presetButton.waitFor({ state: 'visible', timeout: 10000 })
-  await presetButton.click()
-  // The host can rebuild the roster while asynchronous preset registration
-  // settles. Click the item rather than treating its re-render as a missing preset.
-  await page.getByText('OpenWrite 创作', { exact: true }).first().click({ force: true, timeout: 60_000 })
+  // The host can rebuild the hero or dismiss the preset popover while asynchronous
+  // workspace / preset registration settles. Re-open the popover if the menu item
+  // detaches or vanishes before the click selects the preset.
+  const presetDeadline = Date.now() + 60_000
+  let presetSelected = false
+  let lastPresetError = null
+  while (Date.now() < presetDeadline) {
+    if (await page.getByRole('tab', { name: /^(创作|Create|Creation)$/ }).isVisible().catch(() => false)) {
+      presetSelected = true
+      break
+    }
+    if (!await presetItem.isVisible().catch(() => false)) {
+      if (await presetButton.isVisible().catch(() => false)) {
+        await presetButton.click({ timeout: 5_000 }).catch(() => {})
+      }
+    }
+    try {
+      await presetItem.waitFor({ state: 'visible', timeout: 3_000 })
+      await presetItem.click({ force: true, timeout: 3_000 })
+      await page.getByRole('tab', { name: /^(创作|Create|Creation)$/ }).waitFor({ timeout: 5_000 })
+      presetSelected = true
+      break
+    } catch (error) {
+      lastPresetError = error
+      await page.waitForTimeout(250)
+    }
+  }
+  if (!presetSelected) {
+    console.error('Workbench UI:', await page.locator('body').innerText().catch(() => ''))
+    console.error('Errors:', errors)
+    throw lastPresetError ?? new Error('Timed out selecting OpenWrite 创作 preset')
+  }
   for (const name of [/^(创作|Create|Creation)$/, /^(资料|Library)$/, /^(任务|Tasks)$/]) {
     try { await page.getByRole('tab', { name }).waitFor({ timeout: 5000 }) }
     catch (error) { console.error('Workbench UI:', await page.locator('body').innerText()); console.error('Errors:', errors); throw error }
