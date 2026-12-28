@@ -26,6 +26,18 @@ import css from './Workbench.module.css'
  */
 type OperationsMode = 'tasks' | 'benchmark' | 'research' | 'transfer' | 'serial'
 const operationsModeMemory = new WorkspaceViewMemory<OperationsMode>()
+const OPERATIONS_MODE_EVENT = 'openwrite:operations-mode'
+
+/**
+ * Direct the Operations workbench to its Tasks list before or after switching
+ * tabs (e.g. when clicking a task in DSH 0.4.0's native Session Panel).
+ */
+export function selectOperationsTasksMode(context: Parameters<typeof modelMemoryContextKey>[0]): void {
+  operationsModeMemory.write(modelMemoryContextKey(context), 'tasks')
+  if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent<OperationsMode>(OPERATIONS_MODE_EVENT, { detail: 'tasks' }))
+  }
+}
 
 export type OperationsViewProps = ConvViewProps & InjectFace<StudioPanelInjected> & PropsLocale<'studio-panel'>
 
@@ -142,6 +154,17 @@ function OperationsWorkspace(props: OperationsViewProps) {
     operationsModeMemory.write(memoryKey, mode)
     return () => operationsModeMemory.write(memoryKey, mode)
   }, [memoryKey, mode])
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onRequestMode = (event: Event) => {
+      const next = (event as CustomEvent<OperationsMode>).detail
+      if (next === 'tasks' || next === 'benchmark' || next === 'research' || next === 'transfer' || next === 'serial') {
+        setMode(next)
+      }
+    }
+    window.addEventListener(OPERATIONS_MODE_EVENT, onRequestMode)
+    return () => window.removeEventListener(OPERATIONS_MODE_EVENT, onRequestMode)
+  }, [])
   const navigationGuard = useRef<ModelNavigationGuard | null>(null)
   const registerNavigationGuard = useCallback((guard: ModelNavigationGuard | null) => {
     navigationGuard.current = guard

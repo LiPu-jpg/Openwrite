@@ -22,7 +22,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import { fetchStudioApi, postStudioApi, putStudioApi } from './api.ts'
 import { CreationView } from './CreationView.tsx'
 import { LibraryView } from './LibraryView.tsx'
-import { OperationsView } from './OperationsView.tsx'
+import { OperationsView, selectOperationsTasksMode } from './OperationsView.tsx'
 import { WorkspaceContextChip, HeaderProjectStatus, HeaderUtilities } from './HeaderChrome.tsx'
 import { createDomainToolCard, type ToolFamily } from './DomainToolCard.tsx'
 import { en, NS, zh } from './locales.ts'
@@ -304,6 +304,7 @@ function* install(ctx: Context): Generator<() => void> {
         getLocaleRevision: () => (ctx.locale as unknown as { getSnapshot?: () => { revision?: number } }).getSnapshot?.()?.revision ?? 0,
         subscribeLocale: listener => (ctx.locale as unknown as { subscribe?: (cb: () => void) => () => void }).subscribe?.(listener) ?? (() => {}),
         onOpenTasks: sessionId => {
+          selectOperationsTasksMode(workbenchStore.getSnapshot().context)
           ctx.uiConversation.binding?.(sessionId)?.activate('openwrite.tasks')
           if (typeof document !== 'undefined') {
             const label = t('view.operations')
