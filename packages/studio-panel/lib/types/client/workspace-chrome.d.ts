@@ -25,13 +25,18 @@
 /** Marker attribute carried by the root element of every OpenWrite workbench view. */
 export declare const WORKSPACE_MARKER_ATTRIBUTE = "data-openwrite-workspace";
 /**
- * The rule that hides the host composer seat while an OpenWrite view is mounted.
+ * The rules that keep host chat-transcript chrome out of full-screen OpenWrite
+ * workbench views:
+ * 1. Hide `[data-composer-seat]` so the floating chat composer does not cover
+ *    or push up the workbench.
+ * 2. Hide `[data-width-handle]` (DSH 0.4.0 Chat transcript width-resize strip)
+ *    so its invisible vertical hit target never intercepts clicks on OpenWrite's
+ *    left-hand sidebars (such as character lists in AssetsView).
  *
- * `:has()` matches the scroller that *contains* a workbench marker, and the
- * direct-child combinator pins the rule to that scroller's own seat, so a seat
- * belonging to some other scroller is never touched.
+ * Both rules are strictly scoped via `:has([data-openwrite-workspace])`, so
+ * Chat and Trajectory views keep their composer and width handles untouched.
  */
-export declare const WORKSPACE_CHROME_CSS = "[data-conversation-scroll]:has([data-openwrite-workspace]) > [data-composer-seat] { display: none; }";
+export declare const WORKSPACE_CHROME_CSS: string;
 /**
  * Install the workbench chrome stylesheet once per document.
  *

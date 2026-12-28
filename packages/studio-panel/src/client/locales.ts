@@ -1327,6 +1327,10 @@ export type StudioPanelKey =
   | 'sessionPanel.reviewScore'
   | 'sessionPanel.reviewPassed'
   | 'sessionPanel.reviewNeedsWork'
+  | 'search.engine.lightrag'
+  | 'search.engine.literalFallback'
+  | 'search.retrieval.semantic'
+  | 'search.retrieval.literal'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -2659,6 +2663,10 @@ export const zh: Record<StudioPanelKey, string> = {
   'sessionPanel.reviewScore': '评审 {score} 分',
   'sessionPanel.reviewPassed': '评审通过',
   'sessionPanel.reviewNeedsWork': '待修订',
+  'search.engine.lightrag': 'LightRAG 语义检索',
+  'search.engine.literalFallback': '精确文本检索',
+  'search.retrieval.semantic': '语义命中',
+  'search.retrieval.literal': '原文命中',
 }
 
 /** English dictionary. */
@@ -3985,4 +3993,8 @@ export const en: Record<StudioPanelKey, string> = {
   'sessionPanel.reviewScore': 'Score {score}',
   'sessionPanel.reviewPassed': 'Passed',
   'sessionPanel.reviewNeedsWork': 'Needs revision',
+  'search.engine.lightrag': 'LightRAG semantic',
+  'search.engine.literalFallback': 'Exact text fallback',
+  'search.retrieval.semantic': 'Semantic',
+  'search.retrieval.literal': 'Exact',
 }

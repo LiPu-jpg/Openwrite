@@ -60,13 +60,19 @@ interface SearchResult {
   snippet: string
   scopeLabel: string
   categoryLabel: string
+  retrieval: string[]
 }
 
 interface SearchPayload {
   query: string
   results: SearchResult[]
   indexed: number
+  engine: string
   warning: string
+  semanticHits: number
+  literalHits: number
+  indexInserted: number
+  indexUpdated: number
 }
 
 type LoadState = 'idle' | 'loading' | 'error' | 'ready'
@@ -96,10 +102,15 @@ function lineAt(content: string, line: number): string {
 function parseSearch(data: unknown): SearchPayload {
   const root = (data !== null && typeof data === 'object' ? data : {}) as Record<string, unknown>
   const results = Array.isArray(root['results']) ? root['results'] : []
+  const stats = record(root['retrieval_stats'])
+  const updates = record(root['index_updates'])
   return {
     query: String(root['query'] ?? ''),
     results: results.map(item => {
       const r = (item !== null && typeof item === 'object' ? item : {}) as Record<string, unknown>
+      const retrieval = Array.isArray(r['retrieval'])
+        ? r['retrieval'].filter((v): v is string => typeof v === 'string' && v !== '')
+        : []
       return {
         documentId: String(r['document_id'] ?? ''),
         revision: String(r['revision'] ?? ''),
@@ -110,10 +121,16 @@ function parseSearch(data: unknown): SearchPayload {
         snippet: String(r['snippet'] ?? ''),
         scopeLabel: String(r['scope_label'] ?? ''),
         categoryLabel: String(r['category_label'] ?? ''),
+        retrieval,
       }
     }),
     indexed: typeof root['indexed'] === 'number' ? root.indexed : 0,
+    engine: String(root['engine'] ?? ''),
     warning: String(root['warning'] ?? ''),
+    semanticHits: typeof stats['semantic'] === 'number' ? stats['semantic'] : 0,
+    literalHits: typeof stats['literal'] === 'number' ? stats['literal'] : 0,
+    indexInserted: typeof updates['inserted'] === 'number' ? updates['inserted'] : 0,
+    indexUpdated: typeof updates['updated'] === 'number' ? updates['updated'] : 0,
   }
 }
 
@@ -400,6 +417,13 @@ export function SearchView({ fetchStudioApi, postStudioApi, t }: SearchViewProps
     return `${payload.results.length} / ${t('search.indexed')} ${payload.indexed}`
   }, [state, payload, t])
 
+  const engineLabel = useMemo(() => {
+    if (state !== 'ready' || payload === null) return ''
+    if (payload.engine === 'lightrag') return t('search.engine.lightrag')
+    if (payload.engine === 'literal-fallback') return t('search.engine.literalFallback')
+    return ''
+  }, [state, payload, t])
+
   return (
     <div className={css.root}>
       <div className={css.toolbar}>
@@ -421,8 +445,25 @@ export function SearchView({ fetchStudioApi, postStudioApi, t }: SearchViewProps
               <option key={item} value={item}>{t(`search.scope.${item}`)}</option>
             ))}
           </select>
-          {meta !== '' && <span>{meta}</span>}
+          {engineLabel !== '' && (
+            <span className={css.searchEngineBadge} data-engine={payload?.engine}>
+              {engineLabel}
+            </span>
+          )}
+          {meta !== '' && <span className={css.searchMetaCount}>{meta}</span>}
+          {state === 'ready' && payload !== null && (payload.semanticHits > 0 || payload.literalHits > 0) && (
+            <span className={css.searchMetaCount}>
+              {payload.semanticHits > 0 ? `${t('search.retrieval.semantic')} ${payload.semanticHits}` : ''}
+              {payload.semanticHits > 0 && payload.literalHits > 0 ? ' · ' : ''}
+              {payload.literalHits > 0 ? `${t('search.retrieval.literal')} ${payload.literalHits}` : ''}
+            </span>
+          )}
         </span>
+        {input.trim() !== '' && (
+          <button type="button" className={css.button} onClick={refreshSearchResult}>
+            {t('refresh')}
+          </button>
+        )}
       </div>
       <div className={css.body}>
         {preview !== null ? (
@@ -565,33 +606,41 @@ export function SearchView({ fetchStudioApi, postStudioApi, t }: SearchViewProps
                 {payload.warning !== '' && <div className={css.truncatedNote}>{payload.warning}</div>}
                 {payload.results.length === 0
                   ? <div className={css.notice}>{t('search.empty')}</div>
-                  : payload.results.map(result => (
-                    <button
-                      key={`${result.documentId || result.path}:${result.revision}:${result.line}`}
-                      type="button"
-                      className={css.searchResult}
-                      onClick={() => { openPreview(result) }}
-                    >
-                      <div className={css.searchResultHead}>
-                        <span className={css.searchResultTitle}>{result.title}</span>
-                        {result.scopeLabel !== '' && <span className={css.tag}>{result.scopeLabel}</span>}
-                        {result.categoryLabel !== '' && <span className={css.tag}>{result.categoryLabel}</span>}
-                        <span className={css.searchResultPath}>
-                          {result.path}{result.line > 0 ? `:${result.line}` : ''}
-                        </span>
-                      </div>
-                      {result.heading !== '' && <div className={css.searchResultHeading}>{result.heading}</div>}
-                      {result.snippet !== '' && (
-                        <div className={css.searchSnippet}>
-                          {highlight(result.snippet, payload.query).map((part, index) => (
-                            part.match
-                              ? <mark key={index} className={css.searchMark}>{part.text}</mark>
-                              : <span key={index}>{part.text}</span>
-                          ))}
+                  : <div className={css.searchList}>
+                    {payload.results.map(result => (
+                      <button
+                        key={`${result.documentId || result.path}:${result.revision}:${result.line}`}
+                        type="button"
+                        className={css.searchResult}
+                        onClick={() => { openPreview(result) }}
+                      >
+                        <div className={css.searchResultHead}>
+                          <span className={css.searchResultTitle}>{result.title}</span>
+                          {result.scopeLabel !== '' && <span className={css.tag}>{result.scopeLabel}</span>}
+                          {result.categoryLabel !== '' && <span className={css.tag}>{result.categoryLabel}</span>}
+                          {result.retrieval.includes('semantic') && (
+                            <span className={css.searchRetrievalBadge} data-kind="semantic">{t('search.retrieval.semantic')}</span>
+                          )}
+                          {result.retrieval.includes('literal') && (
+                            <span className={css.searchRetrievalBadge} data-kind="literal">{t('search.retrieval.literal')}</span>
+                          )}
+                          <span className={css.searchResultPath}>
+                            {result.path}{result.line > 0 ? `:${result.line}` : ''}
+                          </span>
                         </div>
-                      )}
-                    </button>
-                  ))
+                        {result.heading !== '' && <div className={css.searchResultHeading}>{result.heading}</div>}
+                        {result.snippet !== '' && (
+                          <div className={css.searchSnippet}>
+                            {highlight(result.snippet, payload.query).map((part, index) => (
+                              part.match
+                                ? <mark key={index} className={css.searchMark}>{part.text}</mark>
+                                : <span key={index}>{part.text}</span>
+                            ))}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
                 }
               </>
             )}

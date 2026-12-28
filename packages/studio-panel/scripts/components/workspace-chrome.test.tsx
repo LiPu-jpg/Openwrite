@@ -64,6 +64,7 @@ describe('workbench chrome', () => {
 
   it('hides the host composer seat only while a workbench view is mounted', () => {
     expect(WORKSPACE_CHROME_CSS).toContain('[data-conversation-scroll]:has([data-openwrite-workspace]) > [data-composer-seat]')
+    expect(WORKSPACE_CHROME_CSS).toContain('[data-conversation-content]:has([data-openwrite-workspace]) [data-width-handle]')
     expect(WORKSPACE_CHROME_CSS).toContain('display: none')
   })
 

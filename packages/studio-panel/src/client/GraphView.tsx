@@ -219,11 +219,11 @@ function parseContinuity(data: unknown): ContinuityPayload {
 /* --- foreshadowing layout: one column per layer, nodes ordered by target --- */
 
 const LAYER_ORDER = ['主线', '支线', '彩蛋']
-const NODE_W = 220
-const NODE_H = 56
+const NODE_W = 264
+const NODE_H = 62
 const NODE_GAP = 14
-const COL_GAP = 40
-const COL_PAD = 16
+const COL_GAP = 32
+const COL_PAD = 18
 const HEADER_H = 30
 
 interface PlacedForeshadow {
@@ -667,60 +667,64 @@ export function GraphView({ fetchStudioApi, postStudioApi, t }: GraphViewProps) 
             {payload.foreshadowNodes.length === 0
               ? <div className={css.notice}>{t('graph.empty.foreshadowing')}</div>
               : (
-              <svg
-                className={css.graphCanvas}
-                viewBox={`0 0 ${foreshadow.width} ${foreshadow.height}`}
-                role="img"
-                aria-label={t('graph.foreshadowing')}
-              >
-                <defs>
-                  <marker id="studio-panel-arrow" viewBox="0 0 8 8" refX="7" refY="4"
-                    markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                    <path d="M 0 0 L 8 4 L 0 8 z" className={css.edgeArrow} />
-                  </marker>
-                </defs>
-                {foreshadow.layers.map((layer, column) => (
-                  <text
-                    key={layer}
-                    x={COL_PAD + column * (NODE_W + COL_GAP)}
-                    y={COL_PAD + 6}
-                    className={css.graphColumnHeader}
-                  >
-                    {layer}
-                  </text>
-                ))}
-                {payload.foreshadowEdges.map(edge => {
-                  const source = foreshadow.placed.find(item => item.node.id === edge.from)
-                  const target = foreshadow.placed.find(item => item.node.id === edge.to)
-                  if (source === undefined || target === undefined) return null
-                  return (
-                    <line
-                      key={`${edge.from}->${edge.to}`}
-                      x1={source.x + NODE_W} y1={source.y + NODE_H / 2}
-                      x2={target.x} y2={target.y + NODE_H / 2}
-                      className={css.edge}
-                      markerEnd="url(#studio-panel-arrow)"
-                    />
-                  )
-                })}
-                {foreshadow.placed.map(({ node, x, y }) => (
-                  <g key={node.id}>
-                    <rect x={x} y={y} width={NODE_W} height={NODE_H} rx={8}
-                      className={css.foreshadowNode} data-status={node.status} />
-                    <text x={x + 10} y={y + 20} className={css.graphNodeTitle}>
-                      {clip(node.content, 16)}
+              <div className={css.graphScroll}>
+                <svg
+                  className={css.graphCanvas}
+                  width={foreshadow.width}
+                  height={foreshadow.height}
+                  viewBox={`0 0 ${foreshadow.width} ${foreshadow.height}`}
+                  role="img"
+                  aria-label={t('graph.foreshadowing')}
+                >
+                  <defs>
+                    <marker id="studio-panel-arrow" viewBox="0 0 8 8" refX="7" refY="4"
+                      markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                      <path d="M 0 0 L 8 4 L 0 8 z" className={css.edgeArrow} />
+                    </marker>
+                  </defs>
+                  {foreshadow.layers.map((layer, column) => (
+                    <text
+                      key={layer}
+                      x={COL_PAD + column * (NODE_W + COL_GAP)}
+                      y={COL_PAD + 8}
+                      className={css.graphColumnHeader}
+                    >
+                      {layer}
                     </text>
-                    <text x={x + 10} y={y + 40} className={css.graphNodeMeta}>
-                      {[
-                        `${t('graph.weight')} ${node.weight}`,
-                        node.targetChapter !== '' ? `${t('graph.target')} ${node.targetChapter}` : '',
-                        node.status,
-                      ].filter(part => part !== '').join(' · ')}
-                    </text>
-                    <title>{`${node.id} · ${node.content}`}</title>
-                  </g>
-                ))}
-              </svg>
+                  ))}
+                  {payload.foreshadowEdges.map(edge => {
+                    const source = foreshadow.placed.find(item => item.node.id === edge.from)
+                    const target = foreshadow.placed.find(item => item.node.id === edge.to)
+                    if (source === undefined || target === undefined) return null
+                    return (
+                      <line
+                        key={`${edge.from}->${edge.to}`}
+                        x1={source.x + NODE_W} y1={source.y + NODE_H / 2}
+                        x2={target.x} y2={target.y + NODE_H / 2}
+                        className={css.edge}
+                        markerEnd="url(#studio-panel-arrow)"
+                      />
+                    )
+                  })}
+                  {foreshadow.placed.map(({ node, x, y }) => (
+                    <g key={node.id}>
+                      <rect x={x} y={y} width={NODE_W} height={NODE_H} rx={10}
+                        className={css.foreshadowNode} data-status={node.status} />
+                      <text x={x + 12} y={y + 24} className={css.graphNodeTitle}>
+                        {clip(node.content, 20)}
+                      </text>
+                      <text x={x + 12} y={y + 45} className={css.graphNodeMeta}>
+                        {[
+                          `${t('graph.weight')} ${node.weight}`,
+                          node.targetChapter !== '' ? `${t('graph.target')} ${node.targetChapter}` : '',
+                          node.status,
+                        ].filter(part => part !== '').join(' · ')}
+                      </text>
+                      <title>{`${node.id} · ${node.content}`}</title>
+                    </g>
+                  ))}
+                </svg>
+              </div>
             )}
           </>
         )}

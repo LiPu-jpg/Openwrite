@@ -1318,6 +1318,7 @@
   text-align: center;
 }
 
+.actionButton,
 .commandButton,
 .iconButton {
   display: inline-flex;
@@ -1328,16 +1329,31 @@
   border-radius: var(--dsw-radius-md, 8px);
   background: transparent;
   color: var(--dsw-alias-label-primary);
+  font: inherit;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
+.actionButton,
 .commandButton { min-height: 30px; padding: 4px 10px; font-size: 12px; }
 .iconButton { width: 32px; height: 32px; padding: 0; }
-.commandButton:hover,
-.iconButton:hover {
+.actionButton:hover:not(:disabled),
+.commandButton:hover:not(:disabled),
+.iconButton:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover);
   border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2));
+}
+.actionButton:disabled,
+.commandButton:disabled,
+.iconButton:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.actionButton:focus-visible,
+.commandButton:focus-visible,
+.iconButton:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
 }
 .muted { color: var(--dsw-alias-label-tertiary); }
 .mobileBar { display: none; }
@@ -1510,17 +1526,24 @@
 
 .exportPurpose {
   display: inline-flex;
+  gap: 2px;
   padding: 2px;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 7px;
-  background: var(--dsw-alias-bg-base);
+  border-radius: var(--dsw-radius-md, 8px);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
-.exportPurpose button { border-color: transparent; }
+.exportPurpose button {
+  min-height: 26px;
+  border-color: transparent;
+  border-radius: var(--dsw-radius-sm, 6px);
+  color: var(--dsw-alias-label-secondary);
+}
 .exportPurpose button[data-active='true'] {
-  border-color: var(--dsw-alias-state-business-tertiary);
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-state-business-primary);
+  border-color: var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
 }
 
 .exportState {
