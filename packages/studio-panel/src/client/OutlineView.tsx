@@ -630,38 +630,40 @@ export function OutlineView({ fetchStudioApi, postStudioApi, t }: OutlineViewPro
         </button>
       </div>
       {toast !== null && (
-        <div className={css.notice}>
+        <div className={css.banner} role={toast.bad ? 'alert' : 'status'}>
           <span className={toast.bad ? css.errorText : undefined}>{toast.text}</span>
         </div>
       )}
-      {activePlanInfo !== undefined && activePlanInfo.idea !== '' && (
-        <div className={css.notice} title={activePlanInfo.idea}>
-          <span className={css.toolbarMeta}>构思：{activePlanInfo.idea}</span>
+      <div className={css.banner}>
+        {activePlanInfo !== undefined && activePlanInfo.idea !== '' && (
+          <span className={css.bannerIdea} title={activePlanInfo.idea}>
+            {t('outline.plan.idea')}{activePlanInfo.idea}
+          </span>
+        )}
+        <div className={css.bannerActions}>
+          <button type="button" className={css.button} disabled={draftBusy || payload === null} onClick={() => { void createNewDraft() }}>
+            {t('outline.plan.new')}
+          </button>
+          {activeRolling !== undefined && (
+            <>
+              <button type="button" className={css.button} disabled={draftBusy} onClick={() => { openEditDraft(activeRolling) }}>
+                {t('outline.plan.edit')}
+              </button>
+              <button type="button" className={css.button} disabled={draftBusy} onClick={() => { void applyDraft(activeRolling) }}>
+                {t('outline.plan.apply')}
+              </button>
+              <button type="button" className={css.button} disabled={draftBusy} onClick={() => { void deleteDraft(activeRolling) }}>
+                {t('outline.plan.delete')}
+              </button>
+            </>
+          )}
+          {editor !== null && (
+            <span className={css.toolbarMeta}>{t('outline.plan.editing')}{editor.label}</span>
+          )}
         </div>
-      )}
-      <div className={css.toolbar} style={{ marginTop: 4 }}>
-        <button type="button" className={css.button} disabled={draftBusy || payload === null} onClick={() => { void createNewDraft() }}>
-          {t('outline.plan.new')}
-        </button>
-        {activeRolling !== undefined && (
-          <>
-            <button type="button" className={css.button} disabled={draftBusy} onClick={() => { openEditDraft(activeRolling) }}>
-              {t('outline.plan.edit')}
-            </button>
-            <button type="button" className={css.button} disabled={draftBusy} onClick={() => { void applyDraft(activeRolling) }}>
-              {t('outline.plan.apply')}
-            </button>
-            <button type="button" className={css.button} disabled={draftBusy} onClick={() => { void deleteDraft(activeRolling) }}>
-              {t('outline.plan.delete')}
-            </button>
-          </>
-        )}
-        {editor !== null && (
-          <span className={css.toolbarMeta}>{t('outline.plan.editing')}{editor.label}</span>
-        )}
       </div>
       {editor !== null && (
-        <div className={css.notice} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 8 }}>
+        <div className={css.planEditor}>
           <textarea
             className={css.bodyTextarea}
             rows={12}

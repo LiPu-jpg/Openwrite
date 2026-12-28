@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { loadPlans } from '../../src/client/OutlinePlans.tsx'
 import { OutlineView } from '../../src/client/OutlineView.tsx'
 
 const outline = {
@@ -55,5 +56,39 @@ describe('OutlineView draft preservation', () => {
       .find(([path]) => path === '/outline/edit')
     expect(call, 'the edited summary must reach /outline/edit').toBeTruthy()
     expect(JSON.stringify(call![1])).toContain('作者提交的新摘要')
+  })
+
+  it('formats numeric forecast beat offsets cleanly instead of dangling (+)', async () => {
+    const postStudioApi = vi.fn(async (path: string, body: Record<string, unknown>) => {
+      if (path === '/rolling-plans') return { candidates: [] }
+      if (path === '/narrative-forecasts' && body.action === 'list') {
+        return { forecasts: [{ forecast_id: 'fc_1' }] }
+      }
+      if (path === '/narrative-forecasts' && body.action === 'get') {
+        return {
+          forecast_id: 'fc_1',
+          divergence: '京口三条路线',
+          anchor_chapter_id: 'ch_004',
+          branches: [{
+            branch_id: 'branch-1',
+            title: '借宗入京·隐锋待时',
+            premise: '依托彭城刘治进入京口',
+            beats: [
+              { offset: 1, chapter_id: 'ch_005', summary: '检籍立稳' },
+              { offset: 2, chapter_id: 'ch_006', summary: '流民营立威' },
+              { offset: 3, chapter_id: 'ch_007', summary: '对接水军' },
+            ],
+          }],
+        }
+      }
+      return {}
+    })
+    const plans = await loadPlans(postStudioApi)
+    expect(plans).toHaveLength(1)
+    expect(plans[0]?.nodes[0]?.children.map(node => node.title)).toEqual([
+      '第5章（+1）',
+      '第6章（+2）',
+      '第7章（+3）',
+    ])
   })
 })

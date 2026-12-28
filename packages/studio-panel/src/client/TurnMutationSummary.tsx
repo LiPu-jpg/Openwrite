@@ -75,7 +75,8 @@ const MUTATION_LABELS: Readonly<Record<string, string>> = {
   novel_chapter_delete_batch: '批量删除章节',
   novel_outline_edit: '更新大纲',
   novel_assets: '资料操作',
-  novel_assets_package: '导入资料',
+  novel_assets_package: '资料包操作',
+  novel_export: '导出成稿',
   novel_revision: '修订操作',
   novel_task: '任务操作',
   novel_multi_write: '启动连写',
@@ -85,6 +86,46 @@ const MUTATION_LABELS: Readonly<Record<string, string>> = {
   novel_foreshadowing: '更新伏笔',
   novel_writing_targets: '更新写作目标',
   novel_manuscript_edit_action: '编辑正文',
+  novel_narrative_forecast_action: '剧情推演',
+  novel_rolling_plan_action: '滚动规划',
+  novel_scene_migration: '场景迁移',
+  novel_manuscript_acceptance_reconcile: '事实调和',
+  novel_model_benchmark: '模型横评',
+}
+
+const READ_ONLY_ACTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  novel_doc: new Set(['read', 'list', 'search']),
+  novel_assets: new Set(['list', 'get', 'search']),
+  novel_assets_package: new Set(['preview', 'inspect']),
+  novel_export: new Set(['preflight']),
+  novel_revision: new Set(['list', 'get', 'inspect']),
+  novel_task: new Set(['list', 'get', 'events']),
+  novel_foreshadowing: new Set(['list', 'get', 'status']),
+  novel_manuscript_edit_action: new Set(['compare', 'history', 'list']),
+  novel_narrative_forecast_action: new Set(['list', 'get']),
+  novel_rolling_plan_action: new Set(['list', 'get']),
+  novel_scene_migration: new Set(['preview', 'status']),
+  novel_model_benchmark: new Set(['options', 'list', 'get']),
+}
+
+/** Resolve the user-facing mutation label for a tool call, returning null for read-only calls. */
+export function mutationLabelForCall(name: string, args: Record<string, unknown>): string | null {
+  const base = MUTATION_LABELS[name]
+  if (base === undefined) return null
+  const action = text(args['action']).toLowerCase()
+  if (action !== '' && READ_ONLY_ACTIONS[name]?.has(action) === true) return null
+  if (name === 'novel_assets_package') {
+    if (action === 'export') return '导出资产包'
+    if (action === 'import') return '导入资产包'
+    return base
+  }
+  if (name === 'novel_export') {
+    return action === '' || action === 'export' ? '导出成稿' : null
+  }
+  if (name === 'novel_model_benchmark') {
+    return action === 'run' ? '模型横评' : null
+  }
+  return base
 }
 
 
@@ -245,9 +286,9 @@ export const novelMutationDefinition: ConversationNodeDefinition<MutationState> 
   update(context: ConversationNodeContext<MutationState> & { readonly state: MutationState }, match: ConversationMatch) {
     const event = match.event
     if (event.type === 'tool/call') {
-      const label = MUTATION_LABELS[event.data.name]
-      if (label === undefined) return context.state
       const args = parseArgs(event.data.arguments)
+      const label = mutationLabelForCall(event.data.name, args)
+      if (label === null) return context.state
       return {
         ...context.state,
         calls: { ...context.state.calls, [event.data.callId]: {

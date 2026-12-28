@@ -1810,20 +1810,21 @@
 
 .stageRail {
   display: grid;
-  grid-template-columns: repeat(8, minmax(68px, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(8, minmax(76px, 1fr));
+  gap: 6px;
   margin: 0;
   padding: 0;
   overflow-x: auto;
   list-style: none;
 }
-.stageRail li { display: grid; gap: 2px; min-width: 68px; border-top: 3px solid var(--dsw-alias-border-l2); padding: 5px 3px; color: var(--dsw-alias-label-tertiary); }
+.stageRail li { display: grid; gap: 2px; min-width: 0; overflow: hidden; border-top: 3px solid var(--dsw-alias-border-l2); padding: 5px 4px; color: var(--dsw-alias-label-tertiary); }
 .stageRail li[data-status='completed'] { border-color: var(--dsw-alias-state-success-primary); }
 .stageRail li[data-status='running'],
 .stageRail li[data-status='waiting'] { border-color: var(--dsw-alias-state-business-primary); }
 .stageRail li[data-status='failed'] { border-color: var(--dsw-alias-state-error-primary); }
-.stageRail span { font-size: 9px; }
-.stageRail b { color: var(--dsw-alias-label-secondary); font-size: 9px; }
+.stageRail span { font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stageRail b { color: var(--dsw-alias-label-secondary); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stageRail small { display: block; min-width: 0; font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .transferFailure {
   display: flex;

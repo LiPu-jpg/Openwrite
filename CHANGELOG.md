@@ -21,6 +21,7 @@
     - 搜索结果预览「设为当前编辑章节」与聊天审校报告卡片（`ReviewCard`）新增「在创作台查看」及可点击原文引文，通过宿主会话绑定自动切换至「创作」标签页（390px 移动端折叠进 `...` 菜单时亦可直达）并在 Vditor 中精准定位高亮对应原句。
     - 适配 DSH 0.4.0 `dsh-spill-policy` 大载荷截断机制：`novel_review_chapter` 模型/UI 渲染自动剔除冗余全书 `workspace` 快照避免 49KB+ 溢出截断，且 `ReviewCard` 与 `DomainToolCard` 新增防截断 JSON 恢复解析（`spill-json.ts`），彻底修复历史或超大载荷被 `[...]` 截断后评审通过被误判为 `error` 并退化为原始文本的问题。
     - 修复伏笔 SVG 看板等比放大畸变；为评审/交付 React Flow DAG 缩放控件与标注补齐深色模式语义令牌；补全 `.actionButton` / `.dangerButton` / `.toolbarActions` / `.relationD3Circle` 缺失样式；修复检查器「修订」页签长 `rev_*` / `sha256` 撑爆裁切、「完整作品档案」双列重叠与路径溢出、以及 1024px 平板创作台顶栏挤压问题。
+    - 基于真实 2 万字连载网文（《廓晋》）全链路实机压测修复 5 项隐蔽交互与视觉缺陷：修复 `OutlinePlans` 数值型 `beat.offset` 被丢弃导致多分支推演节点显示悬空 `第N章（+）` 的问题；将大纲页预演「构思」与提示条从空态大留白 `.notice` 迁移为紧凑的语义化 `.banner` 栏并补齐中英文本地化；为 `TurnMutationSummary` 新增动作感知标签（修正 `novel_assets_package(export)` 被误报为「导入资料」，并过滤 `read`/`list`/`preflight` 等只读查询）；修复旧稿导入与写章后台任务完成后「旧稿导入工作区」「导出预检」与「完整作品档案」状态不自动刷新的滞后问题；修复导入进度 8 阶段轨道 `.stageRail` 长 `sha256` 摘要跨列重叠溢出问题。
   - 全面使用 DeepSeek 语义变量（`--dsw-radius-*`、`--dsw-elevation-*`、`--dsw-menu-backdrop-filter`、`--dsw-alias-state-*`）克制打磨工作台、资料栏、任务卡片、模型测试、场景台、连载体检、工具卡片、审校报告、设置页与更新弹窗，彻底消除深色模式下刺眼的硬编码色值（如 `#ffdede` 与裸十六进制边框）与多余底部留白，完整支持亮/暗双主题与 `prefers-reduced-motion`，并新增永久性 CSS Module 类名全量存在性与深色模式零裸十六进制色值自动化契约守卫（`theme-contract.test.ts`）。
 - **验证 `0.4.0-rc.1` 全链路与联动插件**：
   - 验证全部 56 个 `novel_*` 工具定义兼容 `@deepseek-ai/dsh-tools@0.4.0-rc.1`（`dsh-tool-registry-native`），全部预设行通过 `0.1.2-rc.1`–`0.4.0-rc.1` 插件 Config schema 校验，工作台与全部客户端插槽、认证和 `environments.mainDirectory` 路径解析保持兼容。

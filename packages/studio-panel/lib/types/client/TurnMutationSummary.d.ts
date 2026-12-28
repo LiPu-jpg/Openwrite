@@ -55,6 +55,8 @@ declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
         'dsh-novel-mutations': NovelMutationSummary;
     }
 }
+/** Resolve the user-facing mutation label for a tool call, returning null for read-only calls. */
+export declare function mutationLabelForCall(name: string, args: Record<string, unknown>): string | null;
 /** State-only durable event definition feeding the native Turn-tail summary. */
 export declare const novelMutationDefinition: ConversationNodeDefinition<MutationState>;
 type TurnSummaryProps = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<'studio-panel'> & Pick<StudioApiInjected, 'postStudioApi'> & {

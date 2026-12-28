@@ -438,6 +438,7 @@ export type StudioPanelKey =
   | 'outline.plan.editing'
   | 'outline.plan.attach'
   | 'outline.plan.attachNone'
+  | 'outline.plan.idea'
   | 'outline.plan.rolling'
   | 'outline.plan.direction'
   | 'outline.plan.cancel'
@@ -1788,6 +1789,7 @@ export const zh: Record<StudioPanelKey, string> = {
   'outline.plan.editing': '正在编辑：',
   'outline.plan.attach': '接预演',
   'outline.plan.attachNone': '（不接 · 仅正式大纲）',
+  'outline.plan.idea': '构思：',
   'outline.plan.rolling': '草案·',
   'outline.plan.direction': '方向·',
   'outline.plan.cancel': '取消',
@@ -2699,6 +2701,7 @@ export const en: Record<StudioPanelKey, string> = {
   'outline.plan.editing': 'Editing: ',
   'outline.plan.attach': 'Attach preview',
   'outline.plan.attachNone': '(none - outline only)',
+  'outline.plan.idea': 'Premise: ',
   'outline.plan.rolling': 'draft - ',
   'outline.plan.direction': 'direction - ',
   'outline.plan.cancel': 'Cancel',

@@ -313,4 +313,18 @@ describe('project archive workspace', () => {
     fireEvent.click(screen.getByLabelText(`tools.archive.download ${archiveId}`))
     await waitFor(() => expect(downloadFetch).toHaveBeenCalledWith(`/studio-panel/api/project-archives/${archiveId}/download`, expect.objectContaining({ headers: expect.objectContaining({ 'X-Dsh-Workspace-Id': 'ws-a' }) })))
   })
+
+  it('refreshes archive preflight when background tasks complete (tasksEpoch bump)', async () => {
+    const fetchStudioApi = vi.fn(async path => archiveFetch(path))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { rerender } = render(<ProjectArchiveWorkspace {...(sharedProps({ fetchStudioApi, tasksEpoch: 0, workspaces: { pickDirectory: vi.fn() } }) as any)} />)
+    await screen.findByText('novel_config.yaml')
+    const initialPreflightCalls = fetchStudioApi.mock.calls.filter(([path]) => path === '/project-archives/preflight').length
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    rerender(<ProjectArchiveWorkspace {...(sharedProps({ fetchStudioApi, tasksEpoch: 1, workspaces: { pickDirectory: vi.fn() } }) as any)} />)
+    await waitFor(() => {
+      const nextCalls = fetchStudioApi.mock.calls.filter(([path]) => path === '/project-archives/preflight').length
+      expect(nextCalls).toBeGreaterThan(initialPreflightCalls)
+    })
+  })
 })

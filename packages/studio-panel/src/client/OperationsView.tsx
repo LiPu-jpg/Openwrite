@@ -259,7 +259,7 @@ function TransferPanel(props: OperationsViewProps) {
       setPreflightError(cause instanceof Error ? cause.message : String(cause))
     })
     return () => { current = false }
-  }, [exportFormat, exportPurpose, fetchStudioApi, notInitialized, preflightReload, t, workspace?.workspaceId])
+  }, [exportFormat, exportPurpose, fetchStudioApi, notInitialized, preflightReload, t, workbench.epochs.manuscript, workbench.epochs.tasks, workspace?.workspaceId])
 
   /** Onboarding for a bound-but-uninitialized Workspace (contract §5: init pins the context root). */
   const initProject = async () => {

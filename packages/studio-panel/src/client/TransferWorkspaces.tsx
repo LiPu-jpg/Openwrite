@@ -80,6 +80,8 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
   const [startNumber, setStartNumber] = useState('')
   const [loading, setLoading] = useState(false)
   const [reload, setReload] = useState(0)
+  const [awaitingRun, setAwaitingRun] = useState(false)
+  const lastStatusRef = useRef<{ id: string; status: string }>({ id: '', status: '' })
   const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -98,6 +100,10 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
   }, [fetchStudioApi, reload, say, t, tasksEpoch, workspaceReady])
 
   useEffect(() => {
+    setAwaitingRun(false)
+  }, [selectedId])
+
+  useEffect(() => {
     if (!workspaceReady || selectedId === '') {
       setDetail(null)
       setChapters([])
@@ -107,8 +113,18 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
     void fetchStudioApi(`/manuscript-imports/${encodeURIComponent(selectedId)}`).then(value => {
       if (!current) return
       const parsed = parseManuscriptImportDetail(value)
+      const nextStatus = parsed.operation.status
+      const prev = lastStatusRef.current
+      lastStatusRef.current = { id: selectedId, status: nextStatus }
       setDetail(parsed)
       setChapters(parsed.preview?.chapters ?? [])
+      if (nextStatus === 'completed' || nextStatus === 'failed' || nextStatus === 'discarded') {
+        setAwaitingRun(false)
+        if (prev.id === selectedId && prev.status !== '' && prev.status !== 'completed' && nextStatus === 'completed') {
+          workbenchStore.invalidate('manuscript')
+          workbenchStore.invalidate('workspace')
+        }
+      }
     }).catch(cause => {
       if (current) say(`${t('tools.import.failed')}: ${errorText(cause)}`, true)
     })
@@ -116,10 +132,11 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
   }, [fetchStudioApi, reload, say, selectedId, t, tasksEpoch, workspaceReady])
 
   useEffect(() => {
-    if (detail === null || !ACTIVE_IMPORT_STATUSES.has(detail.operation.status)) return
-    const timer = window.setInterval(() => setReload(value => value + 1), 2_500)
+    const active = awaitingRun || (detail !== null && ACTIVE_IMPORT_STATUSES.has(detail.operation.status))
+    if (!active) return
+    const timer = window.setInterval(() => setReload(value => value + 1), awaitingRun ? 1_200 : 2_500)
     return () => window.clearInterval(timer)
-  }, [detail?.operation.status])
+  }, [awaitingRun, detail?.operation.status])
 
   const updateFromMutation = (value: unknown) => {
     const next = detailFromMutation(value)
@@ -201,6 +218,7 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
     try {
       const result = await postStudioApi('/manuscript-imports/run', { import_id: detail.operation.import_id })
       const id = taskId(result)
+      setAwaitingRun(true)
       say(t('tools.import.workspace.taskStarted').replace('{id}', id || '—'))
       workbenchStore.invalidate('tasks')
       setReload(value => value + 1)
@@ -368,7 +386,7 @@ function ArchivePlan({ plan, t }: { plan: ProjectArchivePlanDto; t: TransferT })
 }
 
 export function ProjectArchiveWorkspace(props: ArchiveWorkspaceProps) {
-  const { fetchStudioApi, postStudioApi, workspaces, t, busy, setBusy, say, workspaceReady, workspaceEpoch } = props
+  const { fetchStudioApi, postStudioApi, workspaces, t, busy, setBusy, say, workspaceReady, tasksEpoch, workspaceEpoch } = props
   const [preflight, setPreflight] = useState<ProjectArchivePlanDto | null>(null)
   const [archives, setArchives] = useState<ProjectArchiveSummaryDto[]>([])
   const [selectedId, setSelectedId] = useState('')
@@ -415,7 +433,7 @@ export function ProjectArchiveWorkspace(props: ArchiveWorkspaceProps) {
       setArchives(parseProjectArchiveList(listValue).archives)
     }).catch(cause => { if (current) say(`${t('tools.archive.failed')}: ${errorText(cause)}`, true) })
     return () => { current = false }
-  }, [fetchStudioApi, reload, say, t, workspaceEpoch, workspaceReady])
+  }, [fetchStudioApi, reload, say, t, tasksEpoch, workspaceEpoch, workspaceReady])
 
   useEffect(() => {
     if (!workspaceReady || selectedId === '') {

@@ -41,6 +41,11 @@ export function planColor(index: number): { accent: string; bar: string; bg: str
 function asString(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
 }
+function asText(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  return fallback
+}
 function asRec(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
 }
@@ -141,14 +146,18 @@ export async function loadPlans(
     const divergence = asString(detail.divergence)
     for (const branch of asList(detail.branches)) {
       const branchId = asString(branch.branch_id)
-      const beatNodes: PlanTreeNode[] = asList(branch.beats).map((beat, index) => ({
-        id: `${forecastId}-${branchId}-b${index}`,
-        kind: 'chapter',
-        label: '章',
-        title: `第${asString(beat.chapter_id).replace(/^ch_0*/, '') || asString(beat.offset)}章（+${asString(beat.offset)}）`,
-        summary: asString(beat.summary),
-        children: [],
-      }))
+      const beatNodes: PlanTreeNode[] = asList(branch.beats).map((beat, index) => {
+        const offset = asText(beat.offset)
+        const chapterNum = asString(beat.chapter_id).replace(/^ch_0*/, '') || offset || String(index + 1)
+        return {
+          id: `${forecastId}-${branchId}-b${index}`,
+          kind: 'chapter',
+          label: '章',
+          title: offset !== '' ? `第${chapterNum}章（+${offset}）` : `第${chapterNum}章`,
+          summary: asString(beat.summary),
+          children: [],
+        }
+      })
       next.push({
         id: `${forecastId}::${branchId}`,
         kind: 'branch',

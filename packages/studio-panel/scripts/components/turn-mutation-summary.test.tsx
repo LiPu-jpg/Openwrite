@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  mutationLabelForCall,
   novelMutationDefinition,
   TurnMutationSummaryView,
   TurnMutationSummaryListView,
@@ -300,5 +301,36 @@ describe('TurnMutationSummary', () => {
     await waitFor(() => expect(postStudioApi).toHaveBeenCalledWith(
       '/structured/change-plan', { action: 'apply', preview_token: 'c'.repeat(24) },
     ))
+  })
+
+  it('distinguishes export vs import on novel_assets_package and skips read-only actions', () => {
+    expect(mutationLabelForCall('novel_assets_package', { action: 'export' })).toBe('导出资产包')
+    expect(mutationLabelForCall('novel_assets_package', { action: 'import' })).toBe('导入资产包')
+    expect(mutationLabelForCall('novel_assets_package', { action: 'preview' })).toBeNull()
+    expect(mutationLabelForCall('novel_export', { action: 'export' })).toBe('导出成稿')
+    expect(mutationLabelForCall('novel_export', { action: 'preflight' })).toBeNull()
+    expect(mutationLabelForCall('novel_doc', { action: 'read' })).toBeNull()
+    expect(mutationLabelForCall('novel_assets', { action: 'list' })).toBeNull()
+    expect(mutationLabelForCall('novel_model_benchmark', { action: 'options' })).toBeNull()
+    expect(mutationLabelForCall('novel_model_benchmark', { action: 'run' })).toBe('模型横评')
+
+    let state = startState()
+    state = update(state, {
+      type: 'tool/call',
+      data: { turn: 9, callId: 'c_pre', name: 'novel_export', arguments: JSON.stringify({ action: 'preflight' }) },
+    })
+    state = update(state, {
+      type: 'tool/call',
+      data: { turn: 9, callId: 'c_pkg', name: 'novel_assets_package', arguments: JSON.stringify({ action: 'export' }) },
+    })
+    state = update(state, {
+      type: 'tool/result',
+      data: { turn: 9, message: resultMessage('c_pre', { can_export: true }) },
+    })
+    state = update(state, {
+      type: 'tool/result',
+      data: { turn: 9, message: resultMessage('c_pkg', { path: '/tmp/kuojin-assets.owasset.zip' }) },
+    })
+    expect(state.items.map(item => [item.callId, item.label])).toEqual([['c_pkg', '导出资产包']])
   })
 })
