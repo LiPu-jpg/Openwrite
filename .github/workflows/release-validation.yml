@@ -114,6 +114,15 @@ jobs:
           - host: '0.4.0-alpha.1'
             # 0.4.0-alpha.1 landed on Dec 23 14:38Z (cordis 4.2.2-alpha.3, workspace environments).
             before: '2026-12-24T00:00:00Z'
+          - host: '0.4.0-alpha.2'
+            # 0.4.0-alpha.2 landed on Dec 26 07:37Z (cordis 4.2.2-alpha.4).
+            before: '2026-12-26T12:00:00Z'
+          - host: '0.4.0-alpha.3'
+            # 0.4.0-alpha.3 landed on Dec 26 15:54Z, before 0.4.0-rc.1 at 16:31Z.
+            before: '2026-12-26T16:15:00Z'
+          - host: '0.4.0-rc.1'
+            # 0.4.0-rc.1 landed on Dec 26 16:31Z (cordis ~4.3.0, schemastery ~3.21.0).
+            before: '2026-12-27T00:00:00Z'
           - host: '0.1.7-rc.2'
             # rc.2 was published on Sep 24 and 0.2.0-rc.1 followed on Sep 28;
             # the cutoff keeps this leg on the 0.1.7 batch.

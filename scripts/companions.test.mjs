@@ -608,6 +608,33 @@ test('engines.dsh decides alone like dsh-app-boot, and multi-peer OR ranges use 
   assert.equal(on040.freeModel.usable, false)
   assert.equal(on040.dog.usable, false)
 
+  // @ebony-vinyl/dsh-our-free-model@3.2.8 added ^0.4.0-alpha.1, so it is usable on 0.4.0-rc.1
+  // while dsh-ops@0.5.11 and dsh-dog@2.0.0-alpha.2 stay honestly excluded until upstream widens them.
+  const home040 = await mkdtemp(join(tmpdir(), 'openwrite-companions-040rc1-'))
+  t.after(async () => await rm(home040, { recursive: true, force: true }))
+  await writeProfile(home040, 'web', {
+    bundles: ['@deepseek-ai/dsh-base', 'dsh-openwrite', '@fuxi-ailabs/dsh-dog', 'dsh-ops', '@ebony-vinyl/dsh-our-free-model'],
+    packages: {
+      '@fuxi-ailabs/dsh-dog': {
+        version: '2.0.0-alpha.2',
+        engines: { dsh: '>=0.2.1-0 <0.3.0-0' },
+      },
+      '@ebony-vinyl/dsh-our-free-model': {
+        version: '3.2.8',
+        peerDependencies: {
+          '@deepseek-ai/dsh-llm': '^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.1 || ^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-alpha.1',
+          '@deepseek-ai/dsh-commands': '^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.1 || ^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-alpha.1',
+          '@deepseek-ai/dsh-credentials': '^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.1 || ^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-alpha.1',
+        },
+      },
+    },
+  })
+  await writeOpsPackage(home040, '0.5.11', '>=0.2.3-0 <0.3.0-0 || >=0.3.0-0 <0.3.1-0')
+  const on040rc1 = await detectCompanions(home040, { hostVersion: '0.4.0-rc.1' })
+  assert.equal(on040rc1.freeModel.usable, true, 'dsh-our-free-model 3.2.8 ^0.4.0-alpha.1 must cover 0.4.0-rc.1')
+  assert.equal(on040rc1.ops.usable, false, 'dsh-ops 0.5.11 still excludes 0.4.0-rc.1')
+  assert.equal(on040rc1.dog.usable, false, 'dsh-dog 2.0.0-alpha.2 still excludes 0.4.0-rc.1')
+
   // Verify logical AND across two peers that each contain `||`:
   // peer A: `0.1.0 || 0.2.0`, peer B: `0.2.0 || 0.3.0` -> intersection is ONLY `0.2.0`.
   // Joining with space (`0.1.0 || 0.2.0 0.2.0 || 0.3.0`) used to falsely accept 0.1.0 and 0.3.0.

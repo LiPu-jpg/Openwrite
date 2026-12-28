@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.44：适配 DeepSeek Harness 0.4.0 大版本（0.4.0-alpha.2 / 0.4.0-alpha.3 / 0.4.0-rc.1）
+
+适配最新发布的 DeepSeek Harness `0.4.0-rc.1`（当前 `latest`/`next`）及 `0.4.0-alpha.2` / `0.4.0-alpha.3`（当前 `alpha`），Core 保持 `5.8.35`：
+
+- **扩展精确宿主与 Cordis 4.3 兼容声明**：
+  - 根包、`@dsh-novel/openwrite-bridge`、`@dsh-novel/studio-panel` 及三个 lock 文件同步加入精确宿主 `0.4.0-alpha.2`、`0.4.0-alpha.3`、`0.4.0-rc.1`（累计覆盖 22 个精确 DSH 版本，横跨 `0.1.2-rc.1`–`0.4.0-rc.1`）。
+  - `@deepseek-ai/cordis` peer 扩展加入 `~4.3.0`（适配 `0.4.0-rc.1` 的 `@deepseek-ai/cordis@4.3.0`，`@deepseek-ai/schemastery@3.21.0` 已由 `^3.18.2` 覆盖）。
+  - 发布矩阵（`.github/workflows/release-validation.yml`）与最终验收门禁（`scripts/release-report.mjs`）新增 `0.4.0-alpha.2`、`0.4.0-alpha.3`、`0.4.0-rc.1` 客户端验收腿。
+- **验证 `0.4.0-rc.1` 全链路与联动插件**：
+  - 验证全部 56 个 `novel_*` 工具定义兼容 `@deepseek-ai/dsh-tools@0.4.0-rc.1`（`dsh-tool-registry-native`），全部 24 条预设行通过 `0.4.0-rc.1` 插件 Config schema 校验，工作台 `[data-conversation-scroll]` / `[data-composer-seat]` 与全部客户端插槽、认证和 `environments.mainDirectory` 路径解析保持兼容。
+  - 验证 `@ebony-vinyl/dsh-our-free-model@3.2.8`（新增 `^0.4.0-alpha.1` peer）在 `0.4.0-rc.1` 被正确识别为可用并能接入本地转发网关；`dsh-ops@0.5.11` 与 `@fuxi-ailabs/dsh-dog@2.0.0-alpha.2` 在上游扩充 0.4.0 范围前继续诚实标为宿主不兼容。
+
 ## 0.2.43：适配 DeepSeek Harness 0.3.0-rc.1–rc.5 与 0.4.0-alpha.1、修复设置页 HTTP 400 / schemastery shadow / LightRAG 锁死与断连问题，并维护三大联动插件（Core 5.8.35）
 
 修 [#196](https://github.com/LiPu-jpg/Openwrite/issues/196)、[#195](https://github.com/LiPu-jpg/Openwrite/issues/195)、[#194](https://github.com/LiPu-jpg/Openwrite/issues/194)、[#193](https://github.com/LiPu-jpg/Openwrite/issues/193)、[#192](https://github.com/LiPu-jpg/Openwrite/issues/192)、[#191](https://github.com/LiPu-jpg/Openwrite/issues/191)、[#190](https://github.com/LiPu-jpg/Openwrite/issues/190)、[#189](https://github.com/LiPu-jpg/Openwrite/issues/189)、[#188](https://github.com/LiPu-jpg/Openwrite/issues/188) 及 [#180](https://github.com/LiPu-jpg/Openwrite/issues/180)：
