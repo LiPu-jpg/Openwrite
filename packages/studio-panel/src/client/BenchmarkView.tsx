@@ -591,12 +591,12 @@ export function BenchmarkView({ fetchStudioApi, postStudioApi, t, initialRunId =
               <option value="__custom__">{t('benchmark.customChapter')}</option>
             </select></label>
             <label>{t('benchmark.words')}<input type="number" min={200} max={50000} step={1} required value={targetWords} onChange={event => setTargetWords(event.target.value)} /></label>
-            <label><input type="checkbox" checked={allowHistorical} onChange={event => setAllowHistorical(event.target.checked)} />{t('serial.historical')}</label>
             <label>{t('benchmark.mode')}<select value={executionMode} onChange={event => setExecutionMode(event.target.value as 'framework' | 'creative')}>
               <option value="framework">{t('benchmark.mode.framework')}</option>
               <option value="creative">{t('benchmark.mode.creative')}</option>
             </select></label>
             {chapterChoice === '__custom__' && <label>{t('benchmark.chapterId')}<input required value={customChapter} placeholder={options?.nextChapterId || 'ch_001'} onChange={event => setCustomChapter(event.target.value)} /></label>}
+            <label className={css.checkboxField}><input type="checkbox" checked={allowHistorical} onChange={event => setAllowHistorical(event.target.checked)} /><span>{t('serial.historical')}</span></label>
             </> : <>
               <label>{t('benchmark.outlineOrigin')}<select value={outlineStartMode} onChange={event => setOutlineStartMode(event.target.value as 'continue' | 'custom')}>
                 <option value="continue">{t('benchmark.continueOutline')} · {options?.defaultOutlineStart ?? '—'}</option>

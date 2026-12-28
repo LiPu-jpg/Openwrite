@@ -446,6 +446,7 @@ test('dsh 0.4 host with modern native packages mounts additive rows and modern s
     '@deepseek-ai/dsh-time-context',
     '@deepseek-ai/dsh-tool-schedule',
     '@deepseek-ai/dsh-tool-present',
+    '@deepseek-ai/dsh-tool-document',
   ]) {
     const dir = join(root, 'node_modules', ...pkg.split('/'))
     await mkdir(join(dir, 'lib'), { recursive: true })
@@ -467,6 +468,7 @@ test('dsh 0.4 host with modern native packages mounts additive rows and modern s
     '@deepseek-ai/dsh-time-context',
     '@deepseek-ai/dsh-tool-schedule',
     '@deepseek-ai/dsh-tool-present',
+    '@deepseek-ai/dsh-tool-document',
   ]) {
     assert.equal(rows.some(row => row.name === expected), true, `modern 0.4 host should mount ${expected}`)
   }
@@ -500,6 +502,7 @@ test('legacy host without modern additive packages omits them and keeps legacy s
     '@deepseek-ai/dsh-progress-updates',
     '@deepseek-ai/dsh-tool-schedule',
     '@deepseek-ai/dsh-tool-present',
+    '@deepseek-ai/dsh-tool-document',
   ]) {
     assert.equal(rows.some(row => row.name === absent), false, `legacy host without ${absent} must omit it`)
   }

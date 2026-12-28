@@ -234,6 +234,7 @@ const hostModernAdditiveRows = [
   { id: 'time-context', name: '@deepseek-ai/dsh-time-context', after: 'agent-instructions' },
   { id: 'tool-schedule', name: '@deepseek-ai/dsh-tool-schedule', after: 'tool-jobs' },
   { id: 'present', name: '@deepseek-ai/dsh-tool-present', after: 'tool-web' },
+  { id: 'tool-document', name: '@deepseek-ai/dsh-tool-document', after: 'present' },
 ]
 
 /**

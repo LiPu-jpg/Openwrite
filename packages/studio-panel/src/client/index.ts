@@ -9,6 +9,11 @@ import {
   OpenWriteSettingsIcon,
   type SessionPanelActivitiesService,
 } from './session-panel-activities.ts'
+import {
+  OPENWRITE_BOOK_SECTION_ID,
+  SessionPanelBookActions,
+  SessionPanelBookSection,
+} from './SessionPanelBookSection.tsx'
 import { workbenchStore } from './WorkbenchStore.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
@@ -292,6 +297,25 @@ function* install(ctx: Context): Generator<() => void> {
     }, OpenWriteSettingsIcon)
   })
 
+  const activateConversationTab = (
+    sessionId: Parameters<StudioPanelInjected['workspaces']['openSession']>[0],
+    target: 'openwrite.creation' | 'openwrite.library' | 'openwrite.tasks',
+    tabLabel: string,
+  ) => {
+    ctx.uiConversation.binding?.(sessionId)?.activate(target)
+    if (typeof document !== 'undefined') {
+      const tabs = document.querySelectorAll<HTMLButtonElement>(
+        '[data-conversation-tabs] button[role="tab"], header [role="tablist"] button[role="tab"]',
+      )
+      for (const tab of tabs) {
+        if (tab.textContent?.trim() === tabLabel) {
+          if (tab.getAttribute('aria-selected') !== 'true') tab.click()
+          break
+        }
+      }
+    }
+  }
+
   // dsh 0.4.0 native Session Panel & Session Island: publish live OpenWrite
   // tasks when the host provides `sessionPanelActivities`; inert on 0.1–0.3.
   if (typeof ctx.inject === 'function') {
@@ -305,19 +329,7 @@ function* install(ctx: Context): Generator<() => void> {
         subscribeLocale: listener => (ctx.locale as unknown as { subscribe?: (cb: () => void) => () => void }).subscribe?.(listener) ?? (() => {}),
         onOpenTasks: sessionId => {
           selectOperationsTasksMode(workbenchStore.getSnapshot().context)
-          ctx.uiConversation.binding?.(sessionId)?.activate('openwrite.tasks')
-          if (typeof document !== 'undefined') {
-            const label = t('view.operations')
-            const tabs = document.querySelectorAll<HTMLButtonElement>(
-              '[data-conversation-tabs] button[role="tab"], header [role="tablist"] button[role="tab"]',
-            )
-            for (const tab of tabs) {
-              if (tab.textContent?.trim() === label) {
-                if (tab.getAttribute('aria-selected') !== 'true') tab.click()
-                break
-              }
-            }
-          }
+          activateConversationTab(sessionId, 'openwrite.tasks', t('view.operations'))
         },
         onCancelTask: async taskId => {
           try {
@@ -356,6 +368,52 @@ function* install(ctx: Context): Generator<() => void> {
       }
     }))
   }
+
+  // dsh 0.4.0 native Session Panel book overview section: mounted only for
+  // OpenWrite sessions via `writingSlots` and silently inert on 0.1–0.3 hosts.
+  yield writingSlots('conversation.session.panel.section' as unknown as Parameters<typeof ctx.slots.inject>[0], () => {
+    const register = ctx.slots.register.bind(ctx.slots) as unknown as (
+      options: {
+        name: 'conversation.session.panel.section'
+        id: string
+        order: number
+        label: () => string
+        locale: typeof NS
+        inject: () => {
+          onOpenCreation: (sessionId: Parameters<StudioPanelInjected['workspaces']['openSession']>[0]) => void
+          onOpenLibrary: (sessionId: Parameters<StudioPanelInjected['workspaces']['openSession']>[0]) => void
+        }
+      },
+      component: typeof SessionPanelBookSection,
+    ) => () => void
+    return register({
+      name: 'conversation.session.panel.section',
+      id: OPENWRITE_BOOK_SECTION_ID,
+      order: 150,
+      label: () => t('sessionPanel.bookTitle'),
+      locale: NS,
+      inject: () => ({
+        onOpenCreation: sessionId => activateConversationTab(sessionId, 'openwrite.creation', t('view.creation')),
+        onOpenLibrary: sessionId => activateConversationTab(sessionId, 'openwrite.library', t('view.library')),
+      }),
+    }, SessionPanelBookSection)
+  })
+
+  yield writingSlots('conversation.session.panel.section.actions' as unknown as Parameters<typeof ctx.slots.inject>[0], () => {
+    const register = ctx.slots.register.bind(ctx.slots) as unknown as (
+      options: {
+        name: 'conversation.session.panel.section.actions'
+        key: string
+        locale: typeof NS
+      },
+      component: typeof SessionPanelBookActions,
+    ) => () => void
+    return register({
+      name: 'conversation.session.panel.section.actions',
+      key: OPENWRITE_BOOK_SECTION_ID,
+      locale: NS,
+    }, SessionPanelBookActions)
+  })
   yield writingSlots('conversation.view' , function* () {
     yield ctx.slots.register({
       name: 'conversation.view', id: 'openwrite.creation', order: 22, locale: NS,

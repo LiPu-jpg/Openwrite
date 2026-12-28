@@ -1319,6 +1319,14 @@ export type StudioPanelKey =
   | 'settings.phase.stopped'
   | 'settings.phase.uninstalled'
   | 'sessionPanel.tasksTitle'
+  | 'sessionPanel.bookTitle'
+  | 'sessionPanel.chaptersCount'
+  | 'sessionPanel.wordsCount'
+  | 'sessionPanel.wordsProgress'
+  | 'sessionPanel.openLibrary'
+  | 'sessionPanel.reviewScore'
+  | 'sessionPanel.reviewPassed'
+  | 'sessionPanel.reviewNeedsWork'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -2643,6 +2651,14 @@ export const zh: Record<StudioPanelKey, string> = {
   'settings.phase.stopped': '已停止',
   'settings.phase.uninstalled': '已卸载',
   'sessionPanel.tasksTitle': 'OpenWrite 任务',
+  'sessionPanel.bookTitle': 'OpenWrite 作品',
+  'sessionPanel.chaptersCount': '{count} 章',
+  'sessionPanel.wordsCount': '{count} 字',
+  'sessionPanel.wordsProgress': '{current} / {target} 字',
+  'sessionPanel.openLibrary': '大纲与资产库',
+  'sessionPanel.reviewScore': '评审 {score} 分',
+  'sessionPanel.reviewPassed': '评审通过',
+  'sessionPanel.reviewNeedsWork': '待修订',
 }
 
 /** English dictionary. */
@@ -3961,4 +3977,12 @@ export const en: Record<StudioPanelKey, string> = {
   'settings.phase.stopped': 'Stopped',
   'settings.phase.uninstalled': 'Uninstalled',
   'sessionPanel.tasksTitle': 'OpenWrite tasks',
+  'sessionPanel.bookTitle': 'OpenWrite book',
+  'sessionPanel.chaptersCount': '{count} ch',
+  'sessionPanel.wordsCount': '{count} words',
+  'sessionPanel.wordsProgress': '{current} / {target} words',
+  'sessionPanel.openLibrary': 'Outline & Library',
+  'sessionPanel.reviewScore': 'Score {score}',
+  'sessionPanel.reviewPassed': 'Passed',
+  'sessionPanel.reviewNeedsWork': 'Needs revision',
 }

@@ -9,12 +9,13 @@
   - `@deepseek-ai/cordis` peer 扩展加入 `~4.3.0`（适配 `0.4.0-rc.1` 的 `@deepseek-ai/cordis@4.3.0`，`@deepseek-ai/schemastery@3.21.0` 已由 `^3.18.2` 覆盖）。
   - 发布矩阵（`.github/workflows/release-validation.yml`）与最终验收门禁（`scripts/release-report.mjs`）新增 `0.4.0-alpha.2`、`0.4.0-alpha.3`、`0.4.0-rc.1` 客户端验收腿。
 - **接入 0.4.0 原生预设能力（按宿主包能力动态挂载，旧宿主 100% 兼容）**：
-  - 补齐 `/goal`（`@deepseek-ai/dsh-command-goal`）与网页抓取（`tool-web.fetch: true`），并按宿主能力动态接入 `@deepseek-ai/dsh-progress-updates`（实时进度反馈）、`@deepseek-ai/dsh-time-context`（时间上下文）、`@deepseek-ai/dsh-tool-present`（成稿导出卡片呈现，配套更新 `export-book` 技能）与 `@deepseek-ai/dsh-tool-schedule`（定时调度）。
+  - 补齐 `/goal`（`@deepseek-ai/dsh-command-goal`）与网页抓取（`tool-web.fetch: true`），并按宿主能力动态接入 `@deepseek-ai/dsh-progress-updates`（实时进度反馈）、`@deepseek-ai/dsh-time-context`（时间上下文）、`@deepseek-ai/dsh-tool-present`（成稿导出卡片呈现，配套更新 `export-book` 技能）、`@deepseek-ai/dsh-tool-document`（原生 Office/PDF 文档渲染与转换）与 `@deepseek-ai/dsh-tool-schedule`（定时调度）。
   - 在 0.2.2+ / 0.4.0 宿主上自动切换 `dsh-tool-subagent` 至新 schema（移除废弃 `backgroundMode`，启用 `modelSelection: true` / `modelDiscovery: true`）。
 - **接入 0.4.0 原生客户端扩展点与 DeepSeek 原生风格现代化**：
   - 原生接入 `sessionPanelActivities` 与 `conversation.session.panel.activity.icon`：OpenWrite 写章/评审/导入/横评任务实时上岛并进驻宿主会话面板，支持一键跳转到任务台及原生二次确认中止（仅在当前 OpenWrite 会话下挂载并订阅，非写作会话零开销）。
+  - 原生接入 `conversation.session.panel.section` 与 `conversation.session.panel.section.actions`：在 0.4.0 宿主会话面板中新增「OpenWrite 作品」概览分区（采用宿主 `[data-session-panel-row]` 原生行契约），聊天时即可一眼查看书名、字数进度条、当前章节与审校状态，并一键直达「创作」或「大纲与资产库」（未初始化或非写作会话自动隐藏）。
   - 注册 `settings.section.icon`（16px Lucide `BookOpen` 线性图标），匹配 0.4.0 设置侧栏原生导航体验；连接工作区时优先传入 `{ agentPreset: 'openwrite' }` 消除多余切预设 RPC。
-  - 遵循 0.4.0 `conversation.view` 叠层契约为 `.creationRoot` / `.workspaceRoot` 增加 `isolation: isolate`；全面使用 DeepSeek 语义变量（`--dsw-radius-*`、`--dsw-elevation-*`、`--dsw-menu-backdrop-filter`、`--dsw-alias-state-*`）克制打磨工作台、资料栏、任务卡片、设置页与更新弹窗，去除了残留的硬编码色值与厚重渐变，完整支持 `prefers-reduced-motion`。
+  - 遵循 0.4.0 `conversation.view` 叠层契约为 `.creationRoot` / `.workspaceRoot` 增加 `isolation: isolate`；全面使用 DeepSeek 语义变量（`--dsw-radius-*`、`--dsw-elevation-*`、`--dsw-menu-backdrop-filter`、`--dsw-alias-state-*`）克制打磨工作台、资料栏、任务卡片、模型测试、场景台、连载体检、工具卡片、审校报告、设置页与更新弹窗，彻底消除深色模式下刺眼的硬编码色值（如 `#ffdede` 与裸十六进制边框）与多余底部留白，完整支持亮/暗双主题与 `prefers-reduced-motion`。
 - **验证 `0.4.0-rc.1` 全链路与联动插件**：
   - 验证全部 56 个 `novel_*` 工具定义兼容 `@deepseek-ai/dsh-tools@0.4.0-rc.1`（`dsh-tool-registry-native`），全部预设行通过 `0.1.2-rc.1`–`0.4.0-rc.1` 插件 Config schema 校验，工作台与全部客户端插槽、认证和 `environments.mainDirectory` 路径解析保持兼容。
   - 验证 `@ebony-vinyl/dsh-our-free-model@3.2.8`（新增 `^0.4.0-alpha.1` peer）在 `0.4.0-rc.1` 被正确识别为可用并能接入本地转发网关；`dsh-ops@0.5.11` 与 `@fuxi-ailabs/dsh-dog@2.0.0-alpha.2` 在上游扩充 0.4.0 范围前继续诚实标为宿主不兼容。

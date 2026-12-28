@@ -172,6 +172,8 @@ assert.equal(registrations.filter(entry => entry.options.name === 'conversation.
 assert.equal(registrations.filter(entry => entry.options.name === 'settings.section' && entry.options.id === 'openwrite').length, 1)
 assert.equal(registrations.filter(entry => entry.options.name === 'settings.section.icon' && entry.options.id === 'openwrite').length, 1)
 assert.equal(registrations.filter(entry => entry.options.name === 'conversation.session.panel.activity.icon' && entry.options.key === 'openwrite-tasks').length, 1)
+assert.equal(registrations.filter(entry => entry.options.name === 'conversation.session.panel.section' && entry.options.id === 'openwrite-book' && entry.options.order === 150).length, 1)
+assert.equal(registrations.filter(entry => entry.options.name === 'conversation.session.panel.section.actions' && entry.options.key === 'openwrite-book').length, 1)
 
 // dsh 0.4.0 optional sessionPanelActivities service registers cleanly when available.
 const registeredActivities = []

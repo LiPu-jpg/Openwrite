@@ -8,15 +8,21 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
-  padding: 2px 6px;
-  border-radius: 6px;
+  min-height: 30px;
+  padding: 3px 8px;
+  border-radius: var(--dsw-radius-md, 8px);
   cursor: pointer;
   user-select: none;
+  transition: background-color 140ms ease;
 }
 
 .root:hover {
   background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.root:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
 }
 
 .title {
@@ -41,10 +47,10 @@
 }
 
 .bodyWrap {
-  margin: 4px 0 8px;
-  padding: 12px 14px;
+  margin: 5px 0 8px;
+  padding: 13px 15px;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-lg, 10px);
   background: var(--dsw-alias-bg-layer-2);
   max-height: 480px;
   overflow-y: auto;
@@ -73,16 +79,20 @@
 
 .score {
   font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-primary);
 }
 
 .metric {
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-secondary);
 }
 
 .issueCount {
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-tertiary);
 }
 
@@ -106,21 +116,23 @@
 }
 
 .issue {
-  padding: 8px 0;
+  padding: 9px 0;
   border-top: 1px solid var(--dsw-alias-border-l2);
 }
 
 .issueHead {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .severity {
   flex: none;
-  padding: 1px 6px;
-  border-radius: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
   font-size: 11px;
+  font-weight: 500;
   border: 1px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-secondary);
 }
@@ -128,11 +140,13 @@
 .severity[data-severity='critical'] {
   color: var(--dsw-alias-state-error-primary);
   border-color: var(--dsw-alias-state-error-secondary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent);
 }
 
 .severity[data-severity='warning'] {
-  color: var(--dsw-alias-state-warn-label);
-  border-color: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary));
+  border-color: var(--dsw-alias-state-warn-tertiary, var(--dsw-alias-state-warn-secondary));
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 9%, transparent);
 }
 
 .severity[data-severity='info'] {
@@ -159,13 +173,15 @@
 .issueSummary {
   font-size: 12px;
   color: var(--dsw-alias-label-primary);
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .quote {
   margin: 6px 0 0;
-  padding: 4px 10px;
-  border-left: 2px solid var(--dsw-alias-border-l2);
+  padding: 5px 10px;
+  border-left: 2px solid var(--dsw-alias-border-l3, var(--dsw-alias-border-l2));
+  border-radius: 0 var(--dsw-radius-xs, 4px) var(--dsw-radius-xs, 4px) 0;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 55%, transparent);
   font-size: 12px;
   line-height: 1.6;
   color: var(--dsw-alias-label-tertiary);
@@ -197,4 +213,10 @@
   color: var(--dsw-alias-label-secondary);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root {
+    transition: none;
+  }
 }

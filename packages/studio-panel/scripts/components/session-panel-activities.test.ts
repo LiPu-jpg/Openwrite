@@ -1,4 +1,5 @@
-import { render } from '@testing-library/react'
+import { fireEvent, render } from '@testing-library/react'
+import { createElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -9,7 +10,13 @@ import {
   OpenWriteActivityIcon,
   OpenWriteSettingsIcon,
 } from '../../src/client/session-panel-activities.ts'
-import type { WorkbenchSnapshot } from '../../src/client/WorkbenchStore.ts'
+import {
+  buildSessionPanelBookModel,
+  OPENWRITE_BOOK_SECTION_ID,
+  SessionPanelBookActions,
+  SessionPanelBookSection,
+} from '../../src/client/SessionPanelBookSection.tsx'
+import { workbenchStore, type WorkbenchSnapshot } from '../../src/client/WorkbenchStore.ts'
 import { zh, type StudioPanelKey } from '../../src/client/locales.ts'
 
 const t = (key: StudioPanelKey): string => zh[key] ?? key
@@ -212,5 +219,129 @@ describe('OpenWrite native 0.4.0 icons', () => {
     expect(settingsSvg?.getAttribute('aria-hidden')).toBe('true')
     expect(settingsSvg?.getAttribute('width')).toBe('18')
     expect(settingsSvg?.getAttribute('stroke-width')).toBe('2')
+  })
+})
+
+function sampleBookSnapshot(overrides: Partial<WorkbenchSnapshot> = {}): WorkbenchSnapshot {
+  return {
+    connection: 'online',
+    context: { workspaceId: 'ws-book', root: '/books/fog', sessionId: 's-book' },
+    contextEpoch: 1,
+    workspaceError: null,
+    projectTitle: '雾港遗书',
+    currentChapterId: 'ch_001',
+    activeChapterPath: 'src/chapters/ch_001.md',
+    chapters: [{
+      id: 'ch_001',
+      documentId: 'doc_1',
+      occurrenceId: 'occ_1',
+      volumeId: 'vol_1',
+      status: 'active',
+      path: 'src/chapters/ch_001.md',
+      title: '第1章 雾起灯塔',
+      subtitle: '',
+      revision: 'rev-1',
+      readingIndex: 1,
+      writingUnits: 820,
+      updatedAt: '2026-12-28T00:00:00.000Z',
+      review: {
+        score: 91,
+        passed: true,
+        issues: 0,
+        issueDetails: [],
+        stale: false,
+        reviewedAt: '2026-12-28T00:01:00.000Z',
+        sourceRevision: 'rev-1',
+        currentSourceRevision: 'rev-1',
+      },
+    }],
+    writingProgress: { bookUnits: 820, bookTarget: 10000, chapterTarget: 3000 },
+    workspace: { documents: { core: [{ path: 'src/outline.md' }, { path: 'src/characters/lin.md' }] } },
+    tasks: null,
+    activeTasks: 0,
+    editorStatus: 'saved',
+    editorMessage: '',
+    epochs: {
+      workspace: 1, manuscript: 1, outline: 1, assets: 1, tasks: 1,
+      benchmark: 1, models: 1, dag: 1, graph: 1, research: 1, revisions: 1,
+    },
+    lastUpdatedAt: 1,
+    ...overrides,
+  }
+}
+
+describe('SessionPanelBookSection', () => {
+  it('returns null when unbound, bound to another session, uninitialized, or empty', () => {
+    expect(OPENWRITE_BOOK_SECTION_ID).toBe('openwrite-book')
+    expect(buildSessionPanelBookModel(sampleBookSnapshot({ context: null }), 's-book')).toBeNull()
+    expect(buildSessionPanelBookModel(sampleBookSnapshot(), 's-other')).toBeNull()
+    expect(buildSessionPanelBookModel(sampleBookSnapshot({ workspaceError: 'WORKSPACE_NOT_INITIALIZED' }), 's-book')).toBeNull()
+    expect(buildSessionPanelBookModel(sampleBookSnapshot({
+      projectTitle: '',
+      chapters: [],
+      writingProgress: { bookUnits: 0, bookTarget: 0, chapterTarget: 0 },
+    }), 's-book')).toBeNull()
+  })
+
+  it('derives book progress, active chapter, and core document count', () => {
+    const model = buildSessionPanelBookModel(sampleBookSnapshot(), 's-book')
+    expect(model).not.toBeNull()
+    expect(model?.title).toBe('雾港遗书')
+    expect(model?.chapterCount).toBe(1)
+    expect(model?.progressPct).toBe(8)
+    expect(model?.activeChapter?.id).toBe('ch_001')
+    expect(model?.coreDocCount).toBe(2)
+  })
+
+  it('renders native session-panel rows, badge, and navigates while dismissing overlay', () => {
+    const snap = sampleBookSnapshot()
+    const getSpy = vi.spyOn(workbenchStore, 'getSnapshot').mockReturnValue(snap)
+    const subSpy = vi.spyOn(workbenchStore, 'subscribe').mockImplementation(() => () => {})
+    const activeSpy = vi.spyOn(workbenchStore, 'setActiveChapter').mockImplementation(() => {})
+    const openedCreation: SessionId[] = []
+    const openedLibrary: SessionId[] = []
+    const dismiss = vi.fn()
+    try {
+      const rendered = render(createElement(SessionPanelBookSection, {
+        sessionId: 's-book' as SessionId,
+        dismissOverlay: dismiss,
+        t,
+        onOpenCreation: id => openedCreation.push(id),
+        onOpenLibrary: id => openedLibrary.push(id),
+      }))
+      expect(rendered.container.textContent).toContain('雾港遗书')
+      expect(rendered.container.textContent).toContain('1 章 · 820 / 10,000 字')
+      expect(rendered.container.textContent).toContain('第1章 雾起灯塔')
+      expect(rendered.container.textContent).toContain('820 字 · 评审 91 分')
+      expect(rendered.container.textContent).toContain('大纲与资产库')
+
+      const rows = rendered.container.querySelectorAll('button[data-row-part="body"]')
+      expect(rows).toHaveLength(3)
+      fireEvent.click(rows[0]!)
+      fireEvent.click(rows[1]!)
+      fireEvent.click(rows[2]!)
+      expect(openedCreation).toEqual(['s-book', 's-book'])
+      expect(openedLibrary).toEqual(['s-book'])
+      expect(activeSpy).toHaveBeenCalledWith('src/chapters/ch_001.md')
+      expect(dismiss).toHaveBeenCalledTimes(3)
+
+      const badge = render(createElement(SessionPanelBookActions, {
+        sessionId: 's-book' as SessionId,
+        t,
+      }))
+      expect(badge.container.textContent).toBe('8%')
+
+      const other = render(createElement(SessionPanelBookSection, {
+        sessionId: 's-other' as SessionId,
+        t,
+        onOpenCreation: () => {},
+        onOpenLibrary: () => {},
+      }))
+      expect(other.container.innerHTML).toBe('')
+    } finally {
+      getSpy.mockRestore()
+      subSpy.mockRestore()
+      activeSpy.mockRestore()
+    }
   })
 })
