@@ -26,9 +26,10 @@ export interface SessionPanelBookSectionProps {
     readonly t: (key: StudioPanelKey) => string;
     readonly onOpenCreation: (sessionId: SessionId) => void;
     readonly onOpenLibrary: (sessionId: SessionId) => void;
+    readonly onOpenSearch?: (sessionId: SessionId) => void;
 }
 /** Custom `conversation.session.panel.section` for an active OpenWrite book. */
-export declare function SessionPanelBookSection({ sessionId, dismissOverlay, t, onOpenCreation, onOpenLibrary, }: SessionPanelBookSectionProps): ReactNode;
+export declare function SessionPanelBookSection({ sessionId, dismissOverlay, t, onOpenCreation, onOpenLibrary, onOpenSearch, }: SessionPanelBookSectionProps): ReactNode;
 export interface SessionPanelBookActionsProps {
     readonly sessionId?: SessionId;
     readonly t: (key: StudioPanelKey) => string;

@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { ToolResultNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { parseSpillSafeJson } from './spill-json.ts'
 import { workbenchStore, type ResourceKey } from './WorkbenchStore.ts'
 import css from './DomainToolCard.module.css'
 
@@ -48,7 +49,7 @@ function resultText(node: ToolResultNode): string {
 }
 
 function parseJson(value: string): unknown {
-  try { return JSON.parse(value) } catch { return null }
+  return parseSpillSafeJson(value)
 }
 
 function toolArgs(block: CardProps['block']): Record<string, unknown> {

@@ -87,6 +87,8 @@ const TASK_TYPE_KEYS: Readonly<Record<string, StudioPanelKey>> = {
   project_restore: 'tasks.type.project_restore',
   research: 'tasks.type.research',
   model_benchmark: 'tasks.type.model_benchmark',
+  manuscript_reconcile: 'tasks.type.manuscript_reconcile',
+  settle_backfill: 'tasks.type.settle_backfill',
 }
 
 const TASK_PHASE_KEYS: Readonly<Record<string, StudioPanelKey>> = {

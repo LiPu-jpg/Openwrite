@@ -32,6 +32,7 @@ import {
 } from './manuscript-annotations.ts'
 import { formatRelationMarker, formatStateMarker } from './manuscript-markers.ts'
 import { useWorkbench, workbenchStore, type ChapterSummary } from './WorkbenchStore.ts'
+import { consumeRevealTarget, subscribeRevealTarget } from './view-navigation.ts'
 import { ContinuousReader } from './ContinuousReader.tsx'
 import {
   chapterForeshadowActions, chapterSprintStats, parseChapterWorkBrief, parseReadingOrder,
@@ -1221,6 +1222,22 @@ export function CreationView(props: CreationViewProps) {
     setInsertError('')
     setSelectionNotice('')
   }, [path, workspaceId])
+
+  // Fulfill one-shot quote/line reveal requests queued by SearchView or ReviewCard.
+  useEffect(() => {
+    const applyPendingReveal = () => {
+      if (!editorReady || editorApi === null || document_ === null || document_.path === '') return
+      const target = consumeRevealTarget(document_.path)
+      if (target === null || target.quote === '') return
+      const body = editorApi.getValue() || document_.content
+      const lineStart = target.line !== undefined && target.line > 1
+        ? body.split('\n').slice(0, target.line - 1).join('\n').length
+        : Math.max(0, body.indexOf(target.quote))
+      editorApi.revealQuote(target.quote, lineStart)
+    }
+    applyPendingReveal()
+    return subscribeRevealTarget(applyPendingReveal)
+  }, [editorReady, editorApi, document_])
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {

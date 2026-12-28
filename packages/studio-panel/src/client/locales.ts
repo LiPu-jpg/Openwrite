@@ -823,6 +823,8 @@ export type StudioPanelKey =
   | 'tasks.type.project_restore'
   | 'tasks.type.research'
   | 'tasks.type.model_benchmark'
+  | 'tasks.type.manuscript_reconcile'
+  | 'tasks.type.settle_backfill'
   | 'graph.foreshadowing'
   | 'graph.relationships'
   | 'graph.nodes'
@@ -1331,6 +1333,11 @@ export type StudioPanelKey =
   | 'search.engine.literalFallback'
   | 'search.retrieval.semantic'
   | 'search.retrieval.literal'
+  | 'search.index.inserted'
+  | 'search.index.updated'
+  | 'sessionPanel.openSearch'
+  | 'review.openInCreation'
+  | 'review.revealQuote'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -2193,6 +2200,8 @@ export const zh: Record<StudioPanelKey, string> = {
   'tasks.type.project_restore': '作品恢复',
   'tasks.type.research': '研究',
   'tasks.type.model_benchmark': '模型横评',
+  'tasks.type.manuscript_reconcile': '事实调和',
+  'tasks.type.settle_backfill': '记忆补录',
   'graph.foreshadowing': '伏笔',
   'graph.relationships': '关系图',
   'graph.nodes': '节点',
@@ -2667,6 +2676,11 @@ export const zh: Record<StudioPanelKey, string> = {
   'search.engine.literalFallback': '精确文本检索',
   'search.retrieval.semantic': '语义命中',
   'search.retrieval.literal': '原文命中',
+  'search.index.inserted': '+{count} 新建索引',
+  'search.index.updated': '~{count} 增量更新',
+  'sessionPanel.openSearch': '全书检索',
+  'review.openInCreation': '在创作台查看',
+  'review.revealQuote': '点击在创作台定位原文',
 }
 
 /** English dictionary. */
@@ -3523,6 +3537,8 @@ export const en: Record<StudioPanelKey, string> = {
   'tasks.type.project_restore': 'Project restore',
   'tasks.type.research': 'Research',
   'tasks.type.model_benchmark': 'Model benchmark',
+  'tasks.type.manuscript_reconcile': 'Reconcile',
+  'tasks.type.settle_backfill': 'Memory backfill',
   'graph.foreshadowing': 'Foreshadowing',
   'graph.relationships': 'Relationships',
   'graph.nodes': 'nodes',
@@ -3997,4 +4013,9 @@ export const en: Record<StudioPanelKey, string> = {
   'search.engine.literalFallback': 'Exact text fallback',
   'search.retrieval.semantic': 'Semantic',
   'search.retrieval.literal': 'Exact',
+  'search.index.inserted': '+{count} indexed',
+  'search.index.updated': '~{count} updated',
+  'sessionPanel.openSearch': 'Search book',
+  'review.openInCreation': 'Open in Creation',
+  'review.revealQuote': 'Click to reveal in Creation',
 }

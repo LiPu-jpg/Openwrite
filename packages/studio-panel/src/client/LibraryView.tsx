@@ -9,19 +9,40 @@ import { GraphView } from './GraphView.tsx'
 import { OutlineView } from './OutlineView.tsx'
 import { ResearchView } from './ResearchView.tsx'
 import { SearchView } from './SearchView.tsx'
-import { useWorkbench } from './WorkbenchStore.ts'
+import { useWorkbench, type WorkbenchContext } from './WorkbenchStore.ts'
 import { useBindStudioContext } from './workspace-context.ts'
 import css from './Workbench.module.css'
 
-type LibraryMode = 'assets' | 'outline' | 'graph' | 'research' | 'search'
+export type LibraryMode = 'assets' | 'outline' | 'graph' | 'research' | 'search'
+
+const LIBRARY_MODE_EVENT = 'openwrite:library-mode'
+let pendingLibraryMode: { contextRoot: string; mode: LibraryMode } | null = null
+
+/**
+ * Request that `LibraryView` open directly on `mode` (e.g. `search` or `assets`)
+ * when navigated from the 0.4.0 Session Panel or another external shortcut.
+ */
+export function selectLibraryMode(context: WorkbenchContext | null, mode: LibraryMode): void {
+  pendingLibraryMode = { contextRoot: context?.root ?? '', mode }
+  if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent<LibraryMode>(LIBRARY_MODE_EVENT, { detail: mode }))
+  }
+}
 
 export type LibraryViewProps = ConvViewProps & InjectFace<StudioApiInjected> & PropsLocale<'studio-panel'>
 
 /** One native library shell over canon, outline, continuity, research and search. */
 export function LibraryView(props: LibraryViewProps) {
-  const [mode, setMode] = useState<LibraryMode>('assets')
-  const [pendingMode, setPendingMode] = useState<{ mode: LibraryMode; contextEpoch: number } | null>(null)
   const workbench = useWorkbench()
+  const [mode, setMode] = useState<LibraryMode>(() => {
+    const initial = pendingLibraryMode
+    if (initial !== null && (initial.contextRoot === '' || initial.contextRoot === (workbench.context?.root ?? ''))) {
+      pendingLibraryMode = null
+      return initial.mode
+    }
+    return 'assets'
+  })
+  const [pendingMode, setPendingMode] = useState<{ mode: LibraryMode; contextEpoch: number } | null>(null)
   const [assetDraft, setAssetDraft] = useState({ contextEpoch: -1, dirty: false, busy: false, discard: () => {} })
   const onAssetDraftStateChange = useCallback((state: { dirty: boolean; busy: boolean; discard: () => void }) => {
     setAssetDraft({ contextEpoch: workbench.contextEpoch, ...state })
@@ -30,6 +51,18 @@ export function LibraryView(props: LibraryViewProps) {
   // A context switch unmounts the discard dialog (its epoch guard below); clear
   // the pending intent too, or it outlives the dialog and the click is lost.
   useEffect(() => { setPendingMode(null) }, [workbench.contextEpoch])
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onRequestMode = (event: Event) => {
+      const next = (event as CustomEvent<LibraryMode>).detail
+      if (next === 'assets' || next === 'outline' || next === 'graph' || next === 'research' || next === 'search') {
+        pendingLibraryMode = null
+        setMode(next)
+      }
+    }
+    window.addEventListener(LIBRARY_MODE_EVENT, onRequestMode)
+    return () => window.removeEventListener(LIBRARY_MODE_EVENT, onRequestMode)
+  }, [])
   useBindStudioContext({ sessionId: props.sessionId, useWorkspaces: props.useWorkspaces })
   const items = [
     { id: 'assets' as const, icon: Boxes, label: props.t('view.assets') },

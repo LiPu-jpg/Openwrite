@@ -26,4 +26,55 @@ describe('installed dsh theme contract', () => {
     }
     expect(missing, 'Use semantic tokens exported by the installed dsh theme.').toEqual([])
   })
+
+  it('defines every CSS Module class name referenced by client TSX components', () => {
+    const missingClasses: string[] = []
+    for (const file of readdirSync(clientDirectory).filter(name => name.endsWith('.tsx'))) {
+      const source = readFileSync(join(clientDirectory, file), 'utf8')
+      const importMatch = source.match(/import\s+(\w+)\s+from\s+['"]\.\/([^'"]+\.module\.css)['"]/)
+      if (importMatch === null) continue
+      const [, ident, cssFile] = importMatch
+      if (ident === undefined || cssFile === undefined) continue
+      const cssSource = readFileSync(join(clientDirectory, cssFile), 'utf8')
+      const defined = new Set([...cssSource.matchAll(/\.([A-Za-z_][A-Za-z0-9_-]*)/g)].map(match => match[1]))
+      const used = new Set([...source.matchAll(new RegExp(`\\b${ident}\\.([A-Za-z_][A-Za-z0-9_-]*)`, 'g'))].map(match => match[1]))
+      for (const name of used) {
+        if (!defined.has(name)) missingClasses.push(`${file} -> ${cssFile}.${name}`)
+      }
+    }
+    expect(missingClasses, 'Every css.<class> reference must exist in its imported CSS Module.').toEqual([])
+  })
+
+  it('avoids bare non-token hex colors in client CSS modules so Dark Mode never breaks', () => {
+    const stripDswVars = (input: string): string => {
+      let out = ''
+      let i = 0
+      while (i < input.length) {
+        if (input.startsWith('var(--dsw-', i)) {
+          let depth = 1
+          i += 'var('.length
+          while (i < input.length && depth > 0) {
+            if (input[i] === '(') depth += 1
+            else if (input[i] === ')') depth -= 1
+            i += 1
+          }
+        } else {
+          out += input[i]
+          i += 1
+        }
+      }
+      return out
+    }
+    const violations: string[] = []
+    for (const file of readdirSync(clientDirectory).filter(name => name.endsWith('.module.css'))) {
+      const lines = readFileSync(join(clientDirectory, file), 'utf8').split('\n')
+      for (const [index, line] of lines.entries()) {
+        const stripped = stripDswVars(line.replace(/\/\*.*?\*\//g, ''))
+        if (/#[0-9a-fA-F]{3,8}\b/.test(stripped)) {
+          violations.push(`${file}:${index + 1}: ${line.trim()}`)
+        }
+      }
+    }
+    expect(violations, 'Use --dsw-* semantic tokens instead of bare hex colors in CSS modules.').toEqual([])
+  })
 })

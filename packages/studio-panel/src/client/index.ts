@@ -26,8 +26,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import { fetchStudioApi, postStudioApi, putStudioApi } from './api.ts'
 import { CreationView } from './CreationView.tsx'
-import { LibraryView } from './LibraryView.tsx'
+import { LibraryView, selectLibraryMode } from './LibraryView.tsx'
 import { OperationsView, selectOperationsTasksMode } from './OperationsView.tsx'
+import { clickConversationTab, registerTabActivator, type OpenWriteViewId } from './view-navigation.ts'
 import { WorkspaceContextChip, HeaderProjectStatus, HeaderUtilities } from './HeaderChrome.tsx'
 import { createDomainToolCard, type ToolFamily } from './DomainToolCard.tsx'
 import { en, NS, zh } from './locales.ts'
@@ -299,22 +300,21 @@ function* install(ctx: Context): Generator<() => void> {
 
   const activateConversationTab = (
     sessionId: Parameters<StudioPanelInjected['workspaces']['openSession']>[0],
-    target: 'openwrite.creation' | 'openwrite.library' | 'openwrite.tasks',
+    target: OpenWriteViewId,
     tabLabel: string,
   ) => {
     ctx.uiConversation.binding?.(sessionId)?.activate(target)
-    if (typeof document !== 'undefined') {
-      const tabs = document.querySelectorAll<HTMLButtonElement>(
-        '[data-conversation-tabs] button[role="tab"], header [role="tablist"] button[role="tab"]',
-      )
-      for (const tab of tabs) {
-        if (tab.textContent?.trim() === tabLabel) {
-          if (tab.getAttribute('aria-selected') !== 'true') tab.click()
-          break
-        }
-      }
-    }
+    clickConversationTab(tabLabel)
   }
+
+  yield ctx.effect(() => {
+    registerTabActivator((viewId) => {
+      const displayed = displayedSessionId(ctx.sessions.list.getSnapshot())
+      if (displayed === undefined) return
+      ctx.uiConversation.binding?.(displayed)?.activate(viewId)
+    })
+    return () => { registerTabActivator(null) }
+  }, 'studio-panel: host tab activator')
 
   // dsh 0.4.0 native Session Panel & Session Island: publish live OpenWrite
   // tasks when the host provides `sessionPanelActivities`; inert on 0.1–0.3.
@@ -382,6 +382,7 @@ function* install(ctx: Context): Generator<() => void> {
         inject: () => {
           onOpenCreation: (sessionId: Parameters<StudioPanelInjected['workspaces']['openSession']>[0]) => void
           onOpenLibrary: (sessionId: Parameters<StudioPanelInjected['workspaces']['openSession']>[0]) => void
+          onOpenSearch: (sessionId: Parameters<StudioPanelInjected['workspaces']['openSession']>[0]) => void
         }
       },
       component: typeof SessionPanelBookSection,
@@ -394,7 +395,14 @@ function* install(ctx: Context): Generator<() => void> {
       locale: NS,
       inject: () => ({
         onOpenCreation: sessionId => activateConversationTab(sessionId, 'openwrite.creation', t('view.creation')),
-        onOpenLibrary: sessionId => activateConversationTab(sessionId, 'openwrite.library', t('view.library')),
+        onOpenLibrary: sessionId => {
+          selectLibraryMode(workbenchStore.getSnapshot().context, 'assets')
+          activateConversationTab(sessionId, 'openwrite.library', t('view.library'))
+        },
+        onOpenSearch: sessionId => {
+          selectLibraryMode(workbenchStore.getSnapshot().context, 'search')
+          activateConversationTab(sessionId, 'openwrite.library', t('view.library'))
+        },
       }),
     }, SessionPanelBookSection)
   })

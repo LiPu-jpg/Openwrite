@@ -71,7 +71,7 @@ function parseTasks(value: unknown): TasksPayload {
   return { schemaVersion: text(inner['schema_version']), phaseOrder, tasks: Array.isArray(inner['tasks']) ? inner['tasks'].map(item => parseTask(item)) : [], counts }
 }
 function typeLabel(type: string, t: TasksViewProps['t']): string {
-  const labels: Record<string, Parameters<TasksViewProps['t']>[0]> = { chapter_write: 'tasks.type.chapter_write', chapter_review: 'tasks.type.chapter_review', continuous_write: 'tasks.type.continuous_write', revision_selection: 'tasks.type.revision', revision_from_review: 'tasks.type.revision', source_operation: 'tasks.type.source_operation', reference_operation: 'tasks.type.reference_operation', manuscript_import: 'tasks.type.manuscript_import', project_restore: 'tasks.type.project_restore', research: 'tasks.type.research', model_benchmark: 'tasks.type.model_benchmark' }
+  const labels: Record<string, Parameters<TasksViewProps['t']>[0]> = { chapter_write: 'tasks.type.chapter_write', chapter_review: 'tasks.type.chapter_review', continuous_write: 'tasks.type.continuous_write', revision_selection: 'tasks.type.revision', revision_from_review: 'tasks.type.revision', source_operation: 'tasks.type.source_operation', reference_operation: 'tasks.type.reference_operation', manuscript_import: 'tasks.type.manuscript_import', project_restore: 'tasks.type.project_restore', research: 'tasks.type.research', model_benchmark: 'tasks.type.model_benchmark', manuscript_reconcile: 'tasks.type.manuscript_reconcile', settle_backfill: 'tasks.type.settle_backfill' }
   const key = labels[type]; return key === undefined ? type || '—' : t(key)
 }
 function statusLabel(status: TaskStatus, t: TasksViewProps['t']): string { return t(`tasks.status.${status}`) }

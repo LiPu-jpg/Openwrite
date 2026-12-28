@@ -21,6 +21,9 @@ import { MarkdownText } from './MarkdownText.tsx'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ToolResultNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { clickConversationTab, requestRevealTarget } from './view-navigation.ts'
+import { parseSpillSafeJson } from './spill-json.ts'
+import { workbenchStore } from './WorkbenchStore.ts'
 import css from './ReviewCard.module.css'
 
 /** Review card props: the toolview runtime share plus the standard locale seat. */
@@ -65,12 +68,7 @@ function resultText(node: ToolResultNode): string {
 
 /** Parse the tool output text into a report; null when the shape is not a review result. */
 function parseReport(text: string): ReviewReport | null {
-  let data: unknown
-  try {
-    data = JSON.parse(text)
-  } catch {
-    return null
-  }
+  const data = parseSpillSafeJson(text)
   if (data === null || typeof data !== 'object') return null
   const outer = data as Record<string, unknown>
   const result = (outer['result'] !== null && typeof outer['result'] === 'object' ? outer['result'] : outer) as Record<string, unknown>
@@ -181,6 +179,19 @@ export function NovelReviewCard({ block, t }: ReviewCardProps) {
       ].filter(part => part !== '').join(' · ')
       : ''
 
+  const chapterMatch = report !== null && report.chapterId !== ''
+    ? workbenchStore.getSnapshot().chapters.find(chapter => chapter.id === report.chapterId) ?? null
+    : null
+
+  const openChapterInCreation = (quote?: string) => {
+    if (chapterMatch === null) return
+    workbenchStore.setActiveChapter(chapterMatch.path)
+    if (quote !== undefined && quote.trim() !== '') {
+      requestRevealTarget({ path: chapterMatch.path, quote })
+    }
+    clickConversationTab(t('view.creation'), 'openwrite.creation')
+  }
+
   return (
     <div className={css.card}>
       <div
@@ -211,6 +222,15 @@ export function NovelReviewCard({ block, t }: ReviewCardProps) {
                 {report.gateStatus !== '' && <span className={css.metric}>{t('review.gate')} {statusLabel(report.gateStatus)}</span>}
                 {report.executionStatus !== '' && <span className={css.metric}>{t('review.execution')} {statusLabel(report.executionStatus)}</span>}
                 <span className={css.issueCount}>{t('review.issues')} {report.issueCount}</span>
+                {chapterMatch !== null && (
+                  <button
+                    type="button"
+                    className={css.jumpButton}
+                    onClick={() => openChapterInCreation()}
+                  >
+                    {t('review.openInCreation')}
+                  </button>
+                )}
               </div>
               {report.summary !== '' && <div className={css.reportSummary}><MarkdownText text={report.summary} /></div>}
               {groupByCategory(report.issues).map(group => (
@@ -231,7 +251,18 @@ export function NovelReviewCard({ block, t }: ReviewCardProps) {
                         <span className={css.issueSummary}><MarkdownText text={issue.summary} /></span>
                       </div>
                       {issue.quote !== '' && (
-                        <blockquote className={css.quote}><MarkdownText text={issue.quote} /></blockquote>
+                        chapterMatch !== null ? (
+                          <button
+                            type="button"
+                            className={css.quoteButton}
+                            title={t('review.revealQuote')}
+                            onClick={() => openChapterInCreation(issue.quote)}
+                          >
+                            <blockquote className={css.quote}><MarkdownText text={issue.quote} /></blockquote>
+                          </button>
+                        ) : (
+                          <blockquote className={css.quote}><MarkdownText text={issue.quote} /></blockquote>
+                        )
                       )}
                       {issue.suggestion !== '' && (
                         <div className={css.suggestion}>

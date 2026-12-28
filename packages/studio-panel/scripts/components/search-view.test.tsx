@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SearchView } from '../../src/client/SearchView.tsx'
 import { StudioApiError } from '../../src/client/api.ts'
+import { consumeRevealTarget } from '../../src/client/view-navigation.ts'
 
 const harness = vi.hoisted(() => ({
   setActiveChapter: vi.fn(),
@@ -271,5 +272,76 @@ describe('SearchView revision-bound preview', () => {
     expect(postStudioApi).toHaveBeenLastCalledWith('/document/change-plan', { action: 'reject', preview_token: 'conflict-token' })
     expect(harness.invalidate).toHaveBeenCalledWith('manuscript')
     expect(harness.invalidate).toHaveBeenCalledWith('workspace')
+  })
+
+  it('surfaces LightRAG engine, retrieval counts, index updates, Escape navigation, and Creation quote reveal', async () => {
+    vi.useFakeTimers()
+    const chapterPath = 'data/manuscript/arc_001/ch_001.md'
+    const fetchStudioApi = vi.fn(async (url: string) => {
+      if (url.startsWith('/search')) {
+        return {
+          query: '星盘',
+          indexed: 18,
+          engine: 'lightrag',
+          retrieval_stats: { semantic: 4, literal: 2, fused: 4 },
+          index_updates: { inserted: 2, updated: 1, deleted: 0 },
+          results: [{
+            document_id: 'doc-1',
+            revision: 'rev-1',
+            path: chapterPath,
+            title: '第1章 长夜渡口',
+            line: 2,
+            heading: '第1章',
+            snippet: '青铜星盘微鸣定雨',
+            scope_label: '正文',
+            category_label: '章节',
+            retrieval: ['semantic', 'literal'],
+          }],
+        }
+      }
+      return {
+        document_id: 'doc-1',
+        revision: 'rev-1',
+        path: chapterPath,
+        title: '第1章 长夜渡口',
+        content: '# 第1章\n青铜星盘微鸣定雨\n第三行',
+        version: 'v1',
+      }
+    })
+
+    const { container } = render(<SearchView {...({ fetchStudioApi, postStudioApi: vi.fn(), putStudioApi: vi.fn(), sessionId: 'session-a', useWorkspaces: vi.fn(), t } as never)} />)
+    const searchbox = screen.getByRole('searchbox')
+    fireEvent.change(searchbox, { target: { value: '星盘' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(350) })
+
+    expect(screen.getByText('search.engine.lightrag')).not.toBeNull()
+    expect(screen.getByText(/search\.retrieval\.semantic 4 · search\.retrieval\.literal 2/)).not.toBeNull()
+    expect(screen.getByText(/search\.index\.inserted/)).not.toBeNull()
+    expect(screen.getByText('search.retrieval.semantic')).not.toBeNull()
+    expect(screen.getByText('search.retrieval.literal')).not.toBeNull()
+
+    // Refresh button re-queries the backend.
+    fireEvent.click(screen.getByRole('button', { name: 'refresh' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(350) })
+    expect(fetchStudioApi.mock.calls.filter(([url]) => String(url).startsWith('/search')).length).toBe(2)
+
+    // Open preview -> click "Open in Creation" queues reveal target with exact line.
+    fireEvent.click(screen.getByText('第1章 长夜渡口').closest('button')!)
+    await act(async () => { await Promise.resolve() })
+    fireEvent.click(screen.getByRole('button', { name: 'search.preview.openCreation' }))
+    expect(harness.setActiveChapter).toHaveBeenCalledWith(chapterPath)
+    expect(consumeRevealTarget(chapterPath)).toEqual({
+      path: chapterPath,
+      quote: '青铜星盘微鸣定雨',
+      line: 2,
+    })
+
+    // First Escape closes preview back to results; second Escape clears query.
+    fireEvent.keyDown(container.firstElementChild!, { key: 'Escape' })
+    expect(screen.queryByRole('button', { name: 'search.preview.back' })).toBeNull()
+    expect(screen.getByText('第1章 长夜渡口')).not.toBeNull()
+
+    fireEvent.keyDown(container.firstElementChild!, { key: 'Escape' })
+    expect((searchbox as HTMLInputElement).value).toBe('')
   })
 })

@@ -8,7 +8,7 @@
  * session has no bound initialized OpenWrite project so the host automatically
  * hides the section header with zero empty clutter.
  */
-import { BookOpen, FileText, Layers } from 'lucide-react'
+import { BookOpen, FileText, Layers, Search } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { StudioPanelKey } from './locales.ts'
@@ -92,6 +92,7 @@ export interface SessionPanelBookSectionProps {
   readonly t: (key: StudioPanelKey) => string
   readonly onOpenCreation: (sessionId: SessionId) => void
   readonly onOpenLibrary: (sessionId: SessionId) => void
+  readonly onOpenSearch?: (sessionId: SessionId) => void
 }
 
 function buildBookDetail(model: SessionPanelBookModel, t: (key: StudioPanelKey) => string): string {
@@ -136,6 +137,7 @@ export function SessionPanelBookSection({
   t,
   onOpenCreation,
   onOpenLibrary,
+  onOpenSearch,
 }: SessionPanelBookSectionProps): ReactNode {
   const snapshot = useWorkbench()
   const model = buildSessionPanelBookModel(snapshot, sessionId)
@@ -160,6 +162,12 @@ export function SessionPanelBookSection({
 
   const openLibrary = () => {
     onOpenLibrary(sessionId)
+    dismissOverlay?.()
+  }
+
+  const openSearch = () => {
+    if (onOpenSearch !== undefined) onOpenSearch(sessionId)
+    else onOpenLibrary(sessionId)
     dismissOverlay?.()
   }
 
@@ -207,6 +215,13 @@ export function SessionPanelBookSection({
         {model.coreDocCount > 0 && (
           <span data-row-part="trailing" className={css.trailingMeta}>{model.coreDocCount}</span>
         )}
+      </div>
+
+      <div data-session-panel-row="" data-openwrite-panel-row="search">
+        <button type="button" data-row-part="body" onClick={openSearch}>
+          <span data-row-part="icon" aria-hidden="true"><Search size={16} /></span>
+          <span data-row-part="content">{t('sessionPanel.openSearch')}</span>
+        </button>
       </div>
     </div>
   )

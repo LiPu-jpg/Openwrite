@@ -48,6 +48,24 @@ test('review forwards explicit scope to Studio', async () => {
   assert.deepEqual(calls[1].body.domains, ['canon', 'prose'])
 })
 
+test('novel_review_chapter render omits redundant workspace blob to avoid DSH 0.4.0 spill truncation', () => {
+  const tools = []
+  const client = {postJson: async () => ({}), getJson: async () => ({})}
+  registerNovelTools({tools: {register: tool => tools.push(tool)}}, () => client, {timeoutMs: 1000, outputDir: '/unused'})
+  const tool = tools.find(t => t.name === 'novel_review_chapter')
+  const rendered = tool.output.render({}, {
+    result: {ok: true, chapter_id: 'ch_001', passed: true, score: 99},
+    workspace: {chapters: Array.from({length: 200}, (_, i) => ({id: `ch_${i}`}))},
+    dog_review: {status: 'ok'},
+    dog_delivery: {status: 'pass'},
+  })
+  const parsed = JSON.parse(rendered[0].text)
+  assert.equal(parsed.result.score, 99)
+  assert.equal(parsed.dog_review.status, 'ok')
+  assert.equal(parsed.dog_delivery.status, 'pass')
+  assert.equal('workspace' in parsed, false)
+})
+
 
 test('reading-order move requires an expected_revision for CAS', async () => {
   // Without the guard two concurrent reorders both read the same revision and

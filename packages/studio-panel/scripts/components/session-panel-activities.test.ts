@@ -300,6 +300,7 @@ describe('SessionPanelBookSection', () => {
     const activeSpy = vi.spyOn(workbenchStore, 'setActiveChapter').mockImplementation(() => {})
     const openedCreation: SessionId[] = []
     const openedLibrary: SessionId[] = []
+    const openedSearch: SessionId[] = []
     const dismiss = vi.fn()
     try {
       const rendered = render(createElement(SessionPanelBookSection, {
@@ -308,22 +309,26 @@ describe('SessionPanelBookSection', () => {
         t,
         onOpenCreation: id => openedCreation.push(id),
         onOpenLibrary: id => openedLibrary.push(id),
+        onOpenSearch: id => openedSearch.push(id),
       }))
       expect(rendered.container.textContent).toContain('雾港遗书')
       expect(rendered.container.textContent).toContain('1 章 · 820 / 10,000 字')
       expect(rendered.container.textContent).toContain('第1章 雾起灯塔')
       expect(rendered.container.textContent).toContain('820 字 · 评审 91 分')
       expect(rendered.container.textContent).toContain('大纲与资产库')
+      expect(rendered.container.textContent).toContain('全书检索')
 
       const rows = rendered.container.querySelectorAll('button[data-row-part="body"]')
-      expect(rows).toHaveLength(3)
+      expect(rows).toHaveLength(4)
       fireEvent.click(rows[0]!)
       fireEvent.click(rows[1]!)
       fireEvent.click(rows[2]!)
+      fireEvent.click(rows[3]!)
       expect(openedCreation).toEqual(['s-book', 's-book'])
       expect(openedLibrary).toEqual(['s-book'])
+      expect(openedSearch).toEqual(['s-book'])
       expect(activeSpy).toHaveBeenCalledWith('src/chapters/ch_001.md')
-      expect(dismiss).toHaveBeenCalledTimes(3)
+      expect(dismiss).toHaveBeenCalledTimes(4)
 
       const badge = render(createElement(SessionPanelBookActions, {
         sessionId: 's-book' as SessionId,

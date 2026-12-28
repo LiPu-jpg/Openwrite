@@ -96,6 +96,52 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.jumpButton {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 2px 9px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md, 8px);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.jumpButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2));
+}
+
+.jumpButton:focus-visible,
+.quoteButton:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+.quoteButton {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--dsw-radius-xs, 4px);
+}
+
+.quoteButton:hover .quote {
+  border-left-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
 .reportSummary {
   margin: 0 0 10px;
   font-size: 12px;
@@ -216,7 +262,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .root {
+  .root,
+  .jumpButton {
     transition: none;
   }
 }

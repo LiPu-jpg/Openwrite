@@ -13,11 +13,15 @@
   - 在 0.2.2+ / 0.4.0 宿主上自动切换 `dsh-tool-subagent` 至新 schema（移除废弃 `backgroundMode`，启用 `modelSelection: true` / `modelDiscovery: true`）。
 - **接入 0.4.0 原生客户端扩展点与 DeepSeek 原生风格现代化**：
   - 原生接入 `sessionPanelActivities` 与 `conversation.session.panel.activity.icon`：OpenWrite 写章/评审/导入/横评任务实时上岛并进驻宿主会话面板，支持一键跳转到任务台及原生二次确认中止（仅在当前 OpenWrite 会话下挂载并订阅，非写作会话零开销）。
-  - 原生接入 `conversation.session.panel.section` 与 `conversation.session.panel.section.actions`：在 0.4.0 宿主会话面板中新增「OpenWrite 作品」概览分区（采用宿主 `[data-session-panel-row]` 原生行契约），聊天时即可一眼查看书名、字数进度条、当前章节与审校状态，并一键直达「创作」或「大纲与资产库」（未初始化或非写作会话自动隐藏）。
+  - 原生接入 `conversation.session.panel.section` 与 `conversation.session.panel.section.actions`：在 0.4.0 宿主会话面板中新增「OpenWrite 作品」概览分区（采用宿主 `[data-session-panel-row]` 原生行契约），聊天时即可一眼查看书名、字数进度条、当前章节与审校状态，并一键直达「创作」「大纲与资产库」或「全书检索」（未初始化或非写作会话自动隐藏）。
   - 注册 `settings.section.icon`（16px Lucide `BookOpen` 线性图标），匹配 0.4.0 设置侧栏原生导航体验；连接工作区时优先传入 `{ agentPreset: 'openwrite' }` 消除多余切预设 RPC。
   - 遵循 0.4.0 `conversation.view` 叠层契约为 `.creationRoot` / `.workspaceRoot` 增加 `isolation: isolate`，并在 OpenWrite 工作台视图内屏蔽 0.4.0 聊天列宽拖拽条 `[data-width-handle]`，彻底修复其隐形覆盖并拦截「资产」列表点击的交互问题。
-  - 修复并升级「资料 → 搜索 / 图谱」实机体验：重置搜索结果按钮卡片布局并在工具栏及结果项实时展示检索引擎（`LightRAG 语义检索` / `精确文本检索`）、语义/原文命中统计与刷新按钮；修复伏笔 SVG 看板等比放大畸变；为评审/交付 React Flow DAG 缩放控件与标注补齐深色模式语义令牌。
-  - 全面使用 DeepSeek 语义变量（`--dsw-radius-*`、`--dsw-elevation-*`、`--dsw-menu-backdrop-filter`、`--dsw-alias-state-*`）克制打磨工作台、资料栏、任务卡片、模型测试、场景台、连载体检、工具卡片、审校报告、设置页与更新弹窗，彻底消除深色模式下刺眼的硬编码色值（如 `#ffdede` 与裸十六进制边框）与多余底部留白，完整支持亮/暗双主题与 `prefers-reduced-motion`。
+  - 修复并全面升级「资料 → 搜索 / 图谱」与「审校卡片」跨视图联动体验：
+    - 重置搜索结果按钮卡片布局，实时展示检索引擎（`LightRAG 语义检索` / `精确文本检索`）、语义/原文命中统计、增量索引更新胶囊（`+N 新建索引` / `~N 增量更新`）与刷新按钮；支持按 `Esc` 快捷关闭预览/清空搜索。
+    - 搜索结果预览「设为当前编辑章节」与聊天审校报告卡片（`ReviewCard`）新增「在创作台查看」及可点击原文引文，通过宿主会话绑定自动切换至「创作」标签页（390px 移动端折叠进 `...` 菜单时亦可直达）并在 Vditor 中精准定位高亮对应原句。
+    - 适配 DSH 0.4.0 `dsh-spill-policy` 大载荷截断机制：`novel_review_chapter` 模型/UI 渲染自动剔除冗余全书 `workspace` 快照避免 49KB+ 溢出截断，且 `ReviewCard` 与 `DomainToolCard` 新增防截断 JSON 恢复解析（`spill-json.ts`），彻底修复历史或超大载荷被 `[...]` 截断后评审通过被误判为 `error` 并退化为原始文本的问题。
+    - 修复伏笔 SVG 看板等比放大畸变；为评审/交付 React Flow DAG 缩放控件与标注补齐深色模式语义令牌；补全 `.actionButton` / `.dangerButton` / `.toolbarActions` / `.relationD3Circle` 缺失样式；修复检查器「修订」页签长 `rev_*` / `sha256` 撑爆裁切、「完整作品档案」双列重叠与路径溢出、以及 1024px 平板创作台顶栏挤压问题。
+  - 全面使用 DeepSeek 语义变量（`--dsw-radius-*`、`--dsw-elevation-*`、`--dsw-menu-backdrop-filter`、`--dsw-alias-state-*`）克制打磨工作台、资料栏、任务卡片、模型测试、场景台、连载体检、工具卡片、审校报告、设置页与更新弹窗，彻底消除深色模式下刺眼的硬编码色值（如 `#ffdede` 与裸十六进制边框）与多余底部留白，完整支持亮/暗双主题与 `prefers-reduced-motion`，并新增永久性 CSS Module 类名全量存在性与深色模式零裸十六进制色值自动化契约守卫（`theme-contract.test.ts`）。
 - **验证 `0.4.0-rc.1` 全链路与联动插件**：
   - 验证全部 56 个 `novel_*` 工具定义兼容 `@deepseek-ai/dsh-tools@0.4.0-rc.1`（`dsh-tool-registry-native`），全部预设行通过 `0.1.2-rc.1`–`0.4.0-rc.1` 插件 Config schema 校验，工作台与全部客户端插槽、认证和 `environments.mainDirectory` 路径解析保持兼容。
   - 验证 `@ebony-vinyl/dsh-our-free-model@3.2.8`（新增 `^0.4.0-alpha.1` peer）在 `0.4.0-rc.1` 被正确识别为可用并能接入本地转发网关；`dsh-ops@0.5.11` 与 `@fuxi-ailabs/dsh-dog@2.0.0-alpha.2` 在上游扩充 0.4.0 范围前继续诚实标为宿主不兼容。

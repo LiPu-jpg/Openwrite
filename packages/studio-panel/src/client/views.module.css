@@ -41,6 +41,13 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.toolbarActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .body {
   flex: 1 1 auto;
   min-height: 0;
@@ -1029,7 +1036,8 @@
   stroke-opacity: 0.05;
 }
 
-.relationD3Nodes circle {
+.relationD3Nodes circle,
+.relationD3Circle {
   stroke: var(--dsw-alias-bg-base);
   stroke-width: 1.5;
   fill: var(--dsw-alias-state-business-primary);
@@ -1275,6 +1283,19 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+
+.searchIndexPill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 

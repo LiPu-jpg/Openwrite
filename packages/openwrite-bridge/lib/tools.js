@@ -980,7 +980,21 @@ export function registerNovelTools(ctx, clientFactory, options) {
             domains: { type: 'array', items: { type: 'string' }, description: 'Review domain ids: coherence, character, plot, pacing, prose, canon. Use this or dimensions. Omitted domains remain explicitly unreviewed.' },
             dog_threshold: { type: 'integer', description: 'DoG aggregate score threshold (default 70); this does not change OpenWrite review.' },
         },
-        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+        output: {
+            schema: JSON_OUTPUT_SCHEMA,
+            render: (_args, value) => {
+                // Studio's `/api/review` embeds the entire `workspace` snapshot for UI
+                // refreshes, which routinely exceeds DSH 0.4.0 `spill-policy`'s inline
+                // token budget and causes the review findings themselves to spill. Omit
+                // the redundant `workspace` blob when rendering the model/UI text copy
+                // while keeping `result`, `dog_review`, and `dog_delivery` intact.
+                if (value !== null && typeof value === 'object' && !Array.isArray(value) && 'result' in value && 'workspace' in value) {
+                    const { workspace: _omitted, ...compact } = value;
+                    return renderJson(compact);
+                }
+                return renderJson(value);
+            },
+        },
         timeoutMs,
         async execute(args, exec) {
             const client = clientFor(exec);

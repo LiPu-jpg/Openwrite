@@ -200,4 +200,27 @@ describe('GraphView related people', () => {
     expect(await screen.findByText('守卫')).not.toBeNull()
     expect(within(screen.getByRole('complementary')).getAllByRole('button', { name: '沈烬' })).toHaveLength(1)
   })
+
+  it('renders the foreshadowing SVG at native 1:1 dimensions instead of stretching narrow viewBoxes', async () => {
+    const api = makeApi()
+    api.fetchStudioApi.mockImplementation(async () => ({
+      ...CONTINUITY,
+      foreshadowing: {
+        nodes: [
+          { id: 'fs_1', content: '青铜星盘为何会对李青产生共鸣', weight: 9, layer: '主线', status: '埋伏', target_chapter: 'ch_005', tags: [] },
+          { id: 'fs_2', content: '谁泄露了沈澜今夜渡江的行踪', weight: 7, layer: '支线', status: '待收', target_chapter: 'ch_003', tags: [] },
+        ],
+        total: 2,
+      },
+    }))
+    const view = renderView(api)
+    const svg = await screen.findByRole('img', { name: 'graph.foreshadowing' })
+    const width = Number(svg.getAttribute('width'))
+    const height = Number(svg.getAttribute('height'))
+    expect(width).toBeGreaterThan(400)
+    expect(height).toBeGreaterThan(100)
+    expect(svg.getAttribute('viewBox')).toBe(`0 0 ${width} ${height}`)
+    expect(view.container.textContent).toContain('主线')
+    expect(view.container.textContent).toContain('支线')
+  })
 })

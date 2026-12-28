@@ -31,6 +31,7 @@ import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/clie
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { StudioApiError, type StudioApiInjected } from './api.ts'
 import { parseDocumentChangePlan, type DocumentChangePlanDto } from './dto.ts'
+import { clickConversationTab, requestRevealTarget } from './view-navigation.ts'
 import { useWorkbench, workbenchStore } from './WorkbenchStore.ts'
 import css from './views.module.css'
 
@@ -297,6 +298,23 @@ export function SearchView({ fetchStudioApi, postStudioApi, t }: SearchViewProps
     setNonce(value => value + 1)
   }, [resetChangePlan])
 
+  const handleSearchKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape') return
+    if (preview !== null) {
+      event.preventDefault()
+      previewRequestRef.current += 1
+      setPreview(null)
+      resetChangePlan()
+      return
+    }
+    if (input !== '') {
+      event.preventDefault()
+      previewRequestRef.current += 1
+      setInput('')
+      resetChangePlan()
+    }
+  }, [input, preview, resetChangePlan])
+
   const previewReplacement = async () => {
     const current = preview
     if (current === null || current.status !== 'ready' || changePlanBusy !== '') return
@@ -424,8 +442,16 @@ export function SearchView({ fetchStudioApi, postStudioApi, t }: SearchViewProps
     return ''
   }, [state, payload, t])
 
+  const indexUpdateLabel = useMemo(() => {
+    if (state !== 'ready' || payload === null) return ''
+    const parts: string[] = []
+    if (payload.indexInserted > 0) parts.push(t('search.index.inserted').replace('{count}', String(payload.indexInserted)))
+    if (payload.indexUpdated > 0) parts.push(t('search.index.updated').replace('{count}', String(payload.indexUpdated)))
+    return parts.join(' · ')
+  }, [state, payload, t])
+
   return (
-    <div className={css.root}>
+    <div className={css.root} onKeyDown={handleSearchKeyDown}>
       <div className={css.toolbar}>
         <span className={css.toolbarMeta}>
           <input
@@ -458,6 +484,9 @@ export function SearchView({ fetchStudioApi, postStudioApi, t }: SearchViewProps
               {payload.literalHits > 0 ? `${t('search.retrieval.literal')} ${payload.literalHits}` : ''}
             </span>
           )}
+          {indexUpdateLabel !== '' && (
+            <span className={css.searchIndexPill}>{indexUpdateLabel}</span>
+          )}
         </span>
         {input.trim() !== '' && (
           <button type="button" className={css.button} onClick={refreshSearchResult}>
@@ -479,7 +508,12 @@ export function SearchView({ fetchStudioApi, postStudioApi, t }: SearchViewProps
               <span className={css.searchResultTitle}>{preview.result.title}</span>
               {workbench.chapters.some(chapter => chapter.path === preview.documentPath) && (
                 <button type="button" className={css.actionButton} onClick={() => {
+                  const hitLine = lineAt(preview.content, preview.result.line)
                   workbenchStore.setActiveChapter(preview.documentPath)
+                  if (hitLine !== '') {
+                    requestRevealTarget({ path: preview.documentPath, quote: hitLine, line: preview.result.line })
+                  }
+                  clickConversationTab(t('view.creation'), 'openwrite.creation')
                   setJumpNotice(t('search.preview.jumpReady'))
                 }}>{t('search.preview.openCreation')}</button>
               )}
