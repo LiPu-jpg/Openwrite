@@ -432,3 +432,78 @@ test('dsh 0.4 host nested under an older ancestor node_modules does not inherit 
   const delegation = definition.plugins.find(row => row.id === 'delegation')
   assert.equal(delegation.isolate?.workflowEngine, undefined)
 })
+
+test('dsh 0.4 host with modern native packages mounts additive rows and modern subagent config', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'openwrite-host-04-modern-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const host = join(root, 'node_modules', '@deepseek-ai', 'dsh')
+  await mkdir(join(host, 'lib'), { recursive: true })
+  await writeFile(join(host, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.4.0-rc.1' }) + '\n')
+  await writeFile(join(host, 'lib', 'bin.js'), '// host 0.4 entry\n')
+
+  for (const pkg of [
+    '@deepseek-ai/dsh-progress-updates',
+    '@deepseek-ai/dsh-time-context',
+    '@deepseek-ai/dsh-tool-schedule',
+    '@deepseek-ai/dsh-tool-present',
+  ]) {
+    const dir = join(root, 'node_modules', ...pkg.split('/'))
+    await mkdir(join(dir, 'lib'), { recursive: true })
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ name: pkg, version: '0.4.0-rc.1', main: './lib/index.js' }) + '\n')
+    await writeFile(join(dir, 'lib', 'index.js'), 'export {}\n')
+  }
+  const subagentDir = join(root, 'node_modules', '@deepseek-ai', 'dsh-tool-subagent')
+  await mkdir(join(subagentDir, 'lib'), { recursive: true })
+  await writeFile(join(subagentDir, 'package.json'), JSON.stringify({
+    name: '@deepseek-ai/dsh-tool-subagent', version: '0.4.0-rc.1', main: './lib/index.js',
+  }) + '\n')
+  await writeFile(join(subagentDir, 'lib', 'index.js'), 'export const Config = { modelSelection: true, modelDiscovery: true }\n')
+
+  const definition = await presetDefinition('0.2.44', true, { hostEntry: join(host, 'lib', 'bin.js') })
+  const rows = presetRows(definition)
+  for (const expected of [
+    '@deepseek-ai/dsh-command-goal',
+    '@deepseek-ai/dsh-progress-updates',
+    '@deepseek-ai/dsh-time-context',
+    '@deepseek-ai/dsh-tool-schedule',
+    '@deepseek-ai/dsh-tool-present',
+  ]) {
+    assert.equal(rows.some(row => row.name === expected), true, `modern 0.4 host should mount ${expected}`)
+  }
+  const spawn = rows.find(row => row.id === 'tool-subagent')
+  const fork = rows.find(row => row.id === 'tool-subagent-fork')
+  assert.equal(spawn.config.backgroundMode, undefined, 'modern subagent drops deprecated backgroundMode')
+  assert.equal(spawn.config.modelSelection, true, 'modern subagent enables modelSelection')
+  assert.equal(spawn.config.modelDiscovery, true, 'modern subagent enables modelDiscovery')
+  assert.equal(fork.config.backgroundMode, undefined, 'modern fork subagent drops deprecated backgroundMode')
+  const web = rows.find(row => row.id === 'tool-web')
+  assert.equal(web.config.fetch, true, 'web tool enables safe fetch')
+})
+
+test('legacy host without modern additive packages omits them and keeps legacy subagent config', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'openwrite-host-01-legacy-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const host = join(root, 'node_modules', '@deepseek-ai', 'dsh')
+  await mkdir(join(host, 'lib'), { recursive: true })
+  await writeFile(join(host, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.1.2-rc.1' }) + '\n')
+  await writeFile(join(host, 'lib', 'bin.js'), '// host 0.1 entry\n')
+  const subagentDir = join(root, 'node_modules', '@deepseek-ai', 'dsh-tool-subagent')
+  await mkdir(join(subagentDir, 'lib'), { recursive: true })
+  await writeFile(join(subagentDir, 'package.json'), JSON.stringify({
+    name: '@deepseek-ai/dsh-tool-subagent', version: '0.1.2-rc.1', main: './lib/index.js',
+  }) + '\n')
+  await writeFile(join(subagentDir, 'lib', 'index.js'), 'export const Config = { backgroundMode: "continuable" }\n')
+
+  const definition = await presetDefinition('0.2.44', true, { hostEntry: join(host, 'lib', 'bin.js') })
+  const rows = presetRows(definition)
+  for (const absent of [
+    '@deepseek-ai/dsh-progress-updates',
+    '@deepseek-ai/dsh-tool-schedule',
+    '@deepseek-ai/dsh-tool-present',
+  ]) {
+    assert.equal(rows.some(row => row.name === absent), false, `legacy host without ${absent} must omit it`)
+  }
+  const spawn = rows.find(row => row.id === 'tool-subagent')
+  assert.equal(spawn.config.backgroundMode, 'continuable', 'legacy host retains backgroundMode')
+  assert.equal(spawn.config.modelDiscovery, undefined)
+})

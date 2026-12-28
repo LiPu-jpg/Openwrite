@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { open, readFile, readdir, stat, mkdir, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -224,6 +224,35 @@ function isWithinDirectory(target, boundary) {
 }
 
 /**
+ * Rows introduced on newer host lines (dsh 0.2.2+ / 0.4.0+) that mirror the
+ * shipped `standard` preset's native capabilities. Each row is injected only
+ * when the running host's own package tree resolves it, keeping older hosts
+ * (0.1.x / 0.2.1) completely unaffected.
+ */
+const hostModernAdditiveRows = [
+  { id: 'progress-updates', name: '@deepseek-ai/dsh-progress-updates', after: 'persona' },
+  { id: 'time-context', name: '@deepseek-ai/dsh-time-context', after: 'agent-instructions' },
+  { id: 'tool-schedule', name: '@deepseek-ai/dsh-tool-schedule', after: 'tool-jobs' },
+  { id: 'present', name: '@deepseek-ai/dsh-tool-present', after: 'tool-web' },
+]
+
+/**
+ * Resolve a module specifier strictly inside the host's own `node_modules`
+ * boundary, returning the resolved file path or null when absent / escaped.
+ */
+function hostResolve(name, root) {
+  try {
+    const resolved = resolve(createRequire(join(root, 'package.json')).resolve(name))
+    const boundary = hostNodeModulesBoundary(root)
+    if (isWithinDirectory(resolved, boundary)) return resolved
+    try {
+      if (isWithinDirectory(realpathSync(resolved), realpathSync(boundary))) return resolved
+    } catch { /* realpath unavailable */ }
+    return null
+  } catch { return null }
+}
+
+/**
  * Whether the host can resolve a module specifier from its own package tree.
  *
  * `createRequire` walks the same `node_modules` chain the host's `import()`
@@ -232,15 +261,34 @@ function isWithinDirectory(target, boundary) {
  * rejecting hits that escaped into an unrelated ancestor `node_modules`.
  */
 function hostProvides(name, root) {
+  return hostResolve(name, root) !== null
+}
+
+/**
+ * Whether the host's `dsh-tool-subagent` uses the modern schema (`modelDiscovery`
+ * supported and legacy `backgroundMode` removed, introduced in dsh 0.2.2+).
+ */
+function hostSupportsModernSubagent(root) {
+  const entry = hostResolve('@deepseek-ai/dsh-tool-subagent', root)
+  if (!entry) return false
   try {
-    const resolved = resolve(createRequire(join(root, 'package.json')).resolve(name))
-    const boundary = hostNodeModulesBoundary(root)
-    if (isWithinDirectory(resolved, boundary)) return true
-    try {
-      if (isWithinDirectory(realpathSync(resolved), realpathSync(boundary))) return true
-    } catch { /* realpath unavailable */ }
-    return false
+    const source = readFileSync(entry, 'utf8')
+    return source.includes('modelDiscovery') && !source.includes('backgroundMode')
   } catch { return false }
+}
+
+/**
+ * Insert a host-provided additive row right after its anchor row (matching
+ * `standard.patch.yml` order), skipping if already present anywhere in `plugins`.
+ */
+function insertAdditiveRow(plugins, spec) {
+  const hasRow = rows => rows.some(row =>
+    row.name === spec.name || row.id === spec.id || (row.group && Array.isArray(row.config) && hasRow(row.config)))
+  if (hasRow(plugins)) return
+  const entry = { id: spec.id, name: spec.name }
+  const anchorIndex = plugins.findIndex(row => row.id === spec.after)
+  if (anchorIndex !== -1) plugins.splice(anchorIndex + 1, 0, entry)
+  else plugins.push(entry)
 }
 
 /**
@@ -266,6 +314,7 @@ export async function presetDefinition(version, modern = false, options = {}) {
     // The host's tree is found once: every row is judged against the same
     // resolver the host will use for it.
     const root = await hostResolutionRoot(home, options)
+    const modernSubagent = root ? hostSupportsModernSubagent(root) : false
     const adapt = rows => {
       const kept = []
       for (const row of rows) {
@@ -290,6 +339,13 @@ export async function presetDefinition(version, modern = false, options = {}) {
           }
           row.name = '@deepseek-ai/dsh-workflow-ptc'
         }
+        if (row.name === '@deepseek-ai/dsh-tool-subagent' && modernSubagent && row.config && typeof row.config === 'object') {
+          delete row.config.backgroundMode
+          if (row.config.provider === 'spawn') {
+            row.config.modelSelection = true
+            row.config.modelDiscovery = true
+          }
+        }
         if (row.name === '@deepseek-ai/dsh-skill-filesystem') {
           row.config.customSkillDirs = [fileURLToPath(new URL('skills/', baseUrl))]
         }
@@ -306,6 +362,11 @@ export async function presetDefinition(version, modern = false, options = {}) {
       rows.splice(0, rows.length, ...kept)
     }
     adapt(plugins)
+    if (root) {
+      for (const spec of hostModernAdditiveRows) {
+        if (hostProvides(spec.name, root)) insertAdditiveRow(plugins, spec)
+      }
+    }
   }
   await adaptCompanions(plugins, home, options)
   return { ...metadata, id: stablePresetId, order: -1, plugins }

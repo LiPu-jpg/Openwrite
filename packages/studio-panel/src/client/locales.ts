@@ -1318,6 +1318,7 @@ export type StudioPanelKey =
   | 'settings.phase.cancelled'
   | 'settings.phase.stopped'
   | 'settings.phase.uninstalled'
+  | 'sessionPanel.tasksTitle'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -2619,9 +2620,9 @@ export const zh: Record<StudioPanelKey, string> = {
   'settings.releaseModal.intro': '这个弹窗只在每次版本更新后出现一次。OpenWrite 是完全免费、开源、无广告的长篇小说工作台——你的大纲、人设、世界观与每一章正文都留在你自己的本地硬盘，不把心血手稿交给任何人。',
   'settings.releaseModal.projectDesc': '基于 DeepSeek Harness 的开源长篇小说工作台：百万字级长篇设定与多视角大纲管理、原生三栏沉浸写作、连续性自动审校与全流程本地存储。',
   'settings.releaseModal.whatsNewTitle': '本次版本更新亮点',
-  'settings.releaseModal.item1': '全面适配最新 DeepSeek Harness 0.4.0 大版本（0.4.0-alpha.1–alpha.3 与 0.4.0-rc.1，含 Cordis 4.3.0 与 Schemastery 3.21.0），同时保留 0.1.x / 0.2.x / 0.3.0-rc.1–rc.5 全线向后兼容。',
-  'settings.releaseModal.item2': '适配 0.4.0 工作区环境目录模型与精简预设组合：自动裁剪已移除的 workflow/ralph 预设行并隔离宿主解析边界，避免嵌套依赖泄漏导致的预设加载失败。',
-  'settings.releaseModal.item3': '联动插件持续跟进：@ebony-vinyl/dsh-our-free-model 3.2.8 已可在 DSH 0.4.0-rc.1 直接接入并一键写入写作/评审模型配置；dsh-ops 与 dsh-dog 按各自宿主声明自动适配。',
+  'settings.releaseModal.item1': '全面适配 DeepSeek Harness 0.4.0 大版本（0.4.0-alpha.1–alpha.3 与 0.4.0-rc.1，含 Cordis 4.3.0 与 Schemastery 3.21.0），同时保持 0.1.x / 0.2.x / 0.3.0 全线向后兼容。',
+  'settings.releaseModal.item2': '原生接入 0.4.0 会话状态岛与面板：写作/评审后台任务实时上岛并支持一键跳转或中止；补齐设置侧栏图标、/goal、实时进度反馈、成稿 present 卡片、网页抓取与子代理模型选择。',
+  'settings.releaseModal.item3': '延续 DeepSeek 原生设计语言进行界面现代化细节打磨，并验证 @ebony-vinyl/dsh-our-free-model 3.2.8 在 0.4.0-rc.1 一键直连写作与评审模型。',
   'settings.releaseModal.companionsTitle': '支持的三大联动插件（可选安装 · 欢迎点 Star）',
   'settings.releaseModal.companionsHint': '以下开源插件均为可选增强，未安装不影响基础创作；搭配安装即可在「设置 → OpenWrite → 宿主」查看接入状态：',
   'settings.releaseModal.starPlugin': '★ GitHub / 点 Star',
@@ -2641,6 +2642,7 @@ export const zh: Record<StudioPanelKey, string> = {
   'settings.phase.cancelled': '已取消',
   'settings.phase.stopped': '已停止',
   'settings.phase.uninstalled': '已卸载',
+  'sessionPanel.tasksTitle': 'OpenWrite 任务',
 }
 
 /** English dictionary. */
@@ -3936,9 +3938,9 @@ export const en: Record<StudioPanelKey, string> = {
   'settings.releaseModal.intro': 'This popup appears only once after each version update. OpenWrite is a free, open-source, ad-free long-form novel workbench — your outlines, characters, worldbuilding, and chapters stay on your own local disk.',
   'settings.releaseModal.projectDesc': 'An open-source long-form fiction workbench built on DeepSeek Harness: million-word worldbuilding & multi-view outlines, native 3-pane writing, automated continuity review, and 100% local storage.',
   'settings.releaseModal.whatsNewTitle': 'What’s new in this update',
-  'settings.releaseModal.item1': 'Full support for DeepSeek Harness 0.4.0 (0.4.0-alpha.1–alpha.3 and 0.4.0-rc.1, including Cordis 4.3.0 & Schemastery 3.21.0) while preserving backwards compatibility across 0.1.x, 0.2.x, and 0.3.0-rc.1–rc.5.',
-  'settings.releaseModal.item2': 'Hardened 0.4.0 workspace environment resolution and preset composition: prunes removed workflow/ralph rows with strict host node_modules boundary checks so nested installs cannot leak stale host packages.',
-  'settings.releaseModal.item3': 'Companion ecosystem up to date: @ebony-vinyl/dsh-our-free-model 3.2.8 works directly on DSH 0.4.0-rc.1 for one-click writing/review gateway setup, while dsh-ops and dsh-dog follow their declared host ranges automatically.',
+  'settings.releaseModal.item1': 'Full support for DeepSeek Harness 0.4.0 (0.4.0-alpha.1–alpha.3 and 0.4.0-rc.1, including Cordis 4.3.0 & Schemastery 3.21.0) while preserving backwards compatibility across 0.1.x, 0.2.x, and 0.3.0.',
+  'settings.releaseModal.item2': 'Native 0.4.0 Session Island & Panel integration: live OpenWrite writing/review tasks appear directly in the host Session Panel with one-click jump and cancel, plus a native Settings icon, /goal, progress updates, present cards, web fetch, and subagent model selection.',
+  'settings.releaseModal.item3': 'Modernized DeepSeek-native visual polish across the workbench and settings, with verified @ebony-vinyl/dsh-our-free-model 3.2.8 gateway support on DSH 0.4.0-rc.1.',
   'settings.releaseModal.companionsTitle': '3 supported companion plugins (optional · please Star)',
   'settings.releaseModal.companionsHint': 'All three open-source plugins are optional and work alongside OpenWrite; inspect live integration status anytime in Settings → OpenWrite → Host:',
   'settings.releaseModal.starPlugin': '★ GitHub / Star',
@@ -3958,4 +3960,5 @@ export const en: Record<StudioPanelKey, string> = {
   'settings.phase.cancelled': 'Cancelled',
   'settings.phase.stopped': 'Stopped',
   'settings.phase.uninstalled': 'Uninstalled',
+  'sessionPanel.tasksTitle': 'OpenWrite tasks',
 }

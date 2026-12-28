@@ -169,6 +169,29 @@ assert.equal(registrations.filter(entry => entry.options.name === 'conversation.
 assert.equal(registrations.filter(entry => entry.options.name === 'conversation.session.header.utilities').length, 1)
 assert.equal(registrations.filter(entry => entry.options.name === 'conversation.input.left').length, 1)
 assert.equal(registrations.filter(entry => entry.options.name === 'conversation.chat.turnTail').length, 1)
+assert.equal(registrations.filter(entry => entry.options.name === 'settings.section' && entry.options.id === 'openwrite').length, 1)
+assert.equal(registrations.filter(entry => entry.options.name === 'settings.section.icon' && entry.options.id === 'openwrite').length, 1)
+assert.equal(registrations.filter(entry => entry.options.name === 'conversation.session.panel.activity.icon' && entry.options.key === 'openwrite-tasks').length, 1)
+
+// dsh 0.4.0 optional sessionPanelActivities service registers cleanly when available.
+const registeredActivities = []
+exports_.apply({
+  ...fakeClientCtx,
+  inject(services, callback) {
+    if (Array.isArray(services) && services.includes('sessionPanelActivities')) {
+      callback({
+        effect,
+        sessionPanelActivities: {
+          register(activity) { registeredActivities.push(activity); return () => {} },
+        },
+      })
+    }
+    return { dispose() {} }
+  },
+})
+assert.equal(registeredActivities.length, 1)
+assert.equal(registeredActivities[0].id, 'openwrite-tasks')
+assert.equal(registeredActivities[0].order, 260)
 
 const toolKeys = registrations.filter(entry => entry.options.name === 'tool.call.toolview').map(entry => entry.options.key)
 for (const key of ['novel_review_chapter', 'novel_status', 'novel_context_preview', 'novel_doc', 'novel_revision', 'novel_task', 'novel_search', 'novel_assets', 'novel_outline_edit']) {
@@ -233,8 +256,8 @@ try {
   await installReleasePreset({ inject() {}, effect: factory => presetDisposers.push(factory()) })
   assert.equal(registrations.some(entry => entry.options.id === 'openwrite.launch' || entry.options.name === 'sidebar.footer.action'), false, 'bottom-left launcher must be removed')
   const calls = []
-  fakeClientCtx.uiWorkspace.connectWorkspace = async workspaceId => {
-    calls.push(['connect', workspaceId])
+  fakeClientCtx.uiWorkspace.connectWorkspace = async (workspaceId, options) => {
+    calls.push(['connect', workspaceId, options])
     return 'launch-session'
   }
   // The panel prefers the stable id and falls back to the release identity;
@@ -260,8 +283,25 @@ try {
   assert.equal(await workspaceServices.connectWorkspace('launch-workspace'), 'launch-session')
   workspaceServices.openSession('launch-session')
   assert.deepEqual(calls.map(call => call[0]), ['connect', 'preset', 'open', 'activate'])
-  assert.deepEqual(calls[0], ['connect', 'launch-workspace'])
+  assert.deepEqual(calls[0], ['connect', 'launch-workspace', { agentPreset: 'openwrite' }])
   assert.deepEqual(calls[3], ['activate', 'launch-session', 'openwrite.creation'])
+
+  // When a 0.4.0 host honors `{ agentPreset: 'openwrite' }` immediately on the
+  // returned session, skip the redundant `remote.agentPresets.select` call.
+  const fastCalls = []
+  fakeClientCtx.uiWorkspace.connectWorkspace = async (workspaceId, options) => {
+    fastCalls.push(['connect', workspaceId, options])
+    sessionSnapshot = { ids: ['fast-session'], byId: {
+      'fast-session': { retainedBy: { mainView: 1 }, projectionValues: { agentPreset: 'openwrite' } },
+    } }
+    return 'fast-session'
+  }
+  fakeClientCtx.remote.agentPresets.select = async () => {
+    fastCalls.push(['preset'])
+    return { ok: true }
+  }
+  assert.equal(await workspaceServices.connectWorkspace('fast-workspace'), 'fast-session')
+  assert.deepEqual(fastCalls, [['connect', 'fast-workspace', { agentPreset: 'openwrite' }]])
 
   // Native workspace + preset selection updates the blank session's preset without
   // openSession(); activate the workbench once so tabs appear before a first turn.

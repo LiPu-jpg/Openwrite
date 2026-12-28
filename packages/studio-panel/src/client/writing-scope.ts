@@ -20,10 +20,17 @@ export function displayedSessionId(state: SessionListState): SessionId | undefin
   return retained ?? (state as SessionListState & LegacyList).current
 }
 
-export function isWritingSession(state: SessionListState): boolean {
-  const displayed = displayedSessionId(state)
-  const preset = displayed === undefined ? null : state.byId[displayed]?.projectionValues?.agentPreset
+export function isOpenWritePreset(preset: unknown): boolean {
   return typeof preset === 'string' && (preset === 'openwrite' || preset.startsWith('openwrite-'))
+}
+
+export function isSessionWriting(state: SessionListState, sessionId: SessionId | undefined): boolean {
+  if (sessionId === undefined) return false
+  return isOpenWritePreset(state.byId[sessionId]?.projectionValues?.agentPreset)
+}
+
+export function isWritingSession(state: SessionListState): boolean {
+  return isSessionWriting(state, displayedSessionId(state))
 }
 
 export function watchWritingScope(

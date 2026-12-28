@@ -1,7 +1,15 @@
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import { displayedSessionId, isWritingSession, watchWritingScope } from './writing-scope.ts'
+import { displayedSessionId, isOpenWritePreset, isWritingSession, watchWritingScope } from './writing-scope.ts'
 import { OpenWriteSettings, type OpenWriteSettingsProps } from './OpenWriteSettings.tsx'
 import { dispatchFeedbackToHostAgent } from './feedback-agent.ts'
+import {
+  createOpenWriteSessionActivity,
+  OPENWRITE_ACTIVITY_ID,
+  OpenWriteActivityIcon,
+  OpenWriteSettingsIcon,
+  type SessionPanelActivitiesService,
+} from './session-panel-activities.ts'
+import { workbenchStore } from './WorkbenchStore.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
@@ -191,8 +199,18 @@ function* install(ctx: Context): Generator<() => void> {
     insertSessionBefore: (id, session, before) => ctx.workspaces.insertSessionBefore(id, session, before),
     pickDirectory: pickDirectoryCompat,
     connectWorkspace: async id => {
-      const sessionId = await ctx.uiWorkspace.connectWorkspace(id)
-      await selectOpenWritePreset(sessionId)
+      // dsh 0.4.0 accepts `{ agentPreset }` directly so the new session opens
+      // with OpenWrite already selected; older hosts ignore the second argument
+      // and fall through to `selectOpenWritePreset`.
+      const connect = ctx.uiWorkspace.connectWorkspace as (
+        workspaceId: Parameters<typeof ctx.uiWorkspace.connectWorkspace>[0],
+        options?: { agentPreset?: string },
+      ) => ReturnType<typeof ctx.uiWorkspace.connectWorkspace>
+      const sessionId = await connect(id, { agentPreset: 'openwrite' })
+      const row = ctx.sessions.list.getSnapshot().byId[sessionId]
+      if (!isOpenWritePreset(row?.projectionValues?.agentPreset)) {
+        await selectOpenWritePreset(sessionId)
+      }
       return sessionId
     },
     // dsh 0.2 moved "show this session" out of the Session Controller
@@ -252,6 +270,79 @@ function* install(ctx: Context): Generator<() => void> {
         ),
       }),
     }, OpenWriteSettings)
+  })
+
+  // dsh 0.4.0 Settings navigation icon: shares `id: 'openwrite'` with
+  // `settings.section` above and remains silently inert on 0.1–0.3 hosts.
+  yield injectSlot('settings.section.icon' as unknown as Parameters<typeof ctx.slots.inject>[0], () => {
+    const register = ctx.slots.register.bind(ctx.slots) as unknown as (
+      options: {
+        name: 'settings.section.icon'
+        id: string
+        order: number
+        label: () => string
+      },
+      component: typeof OpenWriteSettingsIcon,
+    ) => () => void
+    return register({
+      name: 'settings.section.icon',
+      id: 'openwrite',
+      order: 30,
+      label: () => t('settings.section.label'),
+    }, OpenWriteSettingsIcon)
+  })
+
+  // dsh 0.4.0 native Session Panel & Session Island: publish live OpenWrite
+  // tasks when the host provides `sessionPanelActivities`; inert on 0.1–0.3.
+  if (typeof ctx.inject === 'function') {
+    const activityFork = ctx.inject(['sessionPanelActivities' as never], (scope: Context) => {
+      const activities = (scope as unknown as { sessionPanelActivities?: SessionPanelActivitiesService }).sessionPanelActivities
+      if (typeof activities?.register !== 'function') return
+      scope.effect(() => activities.register(createOpenWriteSessionActivity({
+        t,
+        sessionsList: ctx.sessions.list,
+        getLocaleRevision: () => (ctx.locale as unknown as { getSnapshot?: () => { revision?: number } }).getSnapshot?.()?.revision ?? 0,
+        subscribeLocale: listener => (ctx.locale as unknown as { subscribe?: (cb: () => void) => () => void }).subscribe?.(listener) ?? (() => {}),
+        onOpenTasks: sessionId => {
+          ctx.uiConversation.binding?.(sessionId)?.activate('openwrite.tasks')
+          if (typeof document !== 'undefined') {
+            const label = t('view.operations')
+            const tabs = document.querySelectorAll<HTMLButtonElement>(
+              '[data-conversation-tabs] button[role="tab"], header [role="tablist"] button[role="tab"]',
+            )
+            for (const tab of tabs) {
+              if (tab.textContent?.trim() === label) {
+                if (tab.getAttribute('aria-selected') !== 'true') tab.click()
+                break
+              }
+            }
+          }
+        },
+        onCancelTask: async taskId => {
+          try {
+            await postStudioApi(`/tasks/${encodeURIComponent(taskId)}/cancel`, {})
+            workbenchStore.invalidate('tasks')
+            return true
+          } catch {
+            return false
+          }
+        },
+      })), 'studio-panel: session panel activities')
+    }) as { dispose?: () => void } | undefined
+    if (typeof activityFork?.dispose === 'function') {
+      yield () => activityFork.dispose?.()
+    }
+  }
+
+  yield injectSlot('conversation.session.panel.activity.icon' as unknown as Parameters<typeof ctx.slots.inject>[0], () => {
+    const register = ctx.slots.register.bind(ctx.slots) as unknown as (
+      options: { name: 'conversation.session.panel.activity.icon'; key: string },
+      component: typeof OpenWriteActivityIcon,
+    ) => () => void
+    return register({
+      name: 'conversation.session.panel.activity.icon',
+      key: OPENWRITE_ACTIVITY_ID,
+    }, OpenWriteActivityIcon)
   })
 
   const writingSlots = (name: Parameters<typeof ctx.slots.inject>[0], mount: () => (() => void) | Generator<() => void>) => {

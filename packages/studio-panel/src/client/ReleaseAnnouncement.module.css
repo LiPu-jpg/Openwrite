@@ -8,9 +8,9 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgb(8 12 20 / 56%);
-  backdrop-filter: blur(6px);
-  animation: fadeIn 0.18s ease-out;
+  background: var(--dsw-alias-bg-mask-2, rgb(8 12 20 / 48%));
+  backdrop-filter: blur(var(--dsw-mask-blur, 6px));
+  animation: fadeIn 0.16s ease-out;
 }
 
 .modal {
@@ -18,15 +18,11 @@
   max-height: min(88vh, 760px);
   display: flex;
   flex-direction: column;
-  border-radius: 18px;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 34%, var(--dsw-alias-border-l2, #2d3648));
-  background:
-    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 9%, transparent), transparent 60%),
-    color-mix(in srgb, var(--dsw-alias-bg-layer-1, #ffffff) 98%, #0f172a);
+  border-radius: var(--dsw-radius-xl, 16px);
+  border: 1px solid var(--dsw-alias-border-l2, #2d3648);
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
   color: var(--dsw-alias-label-primary, #0f172a);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 12%),
-    0 24px 60px rgb(0 0 0 / 34%);
+  box-shadow: var(--dsw-elevation-prominent, 0 20px 48px rgb(0 0 0 / 24%));
   overflow: hidden;
 }
 
@@ -233,50 +229,54 @@
   justify-content: center;
   gap: 6px;
   padding: 8px 14px;
-  border-radius: 10px;
+  border-radius: var(--dsw-radius-md, 8px);
   font: inherit;
   font-size: 12.5px;
-  font-weight: 620;
+  font-weight: 600;
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
-  transition: transform 0.15s ease, border-color 0.18s ease, background 0.18s ease;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
 .starCta {
   margin-right: auto;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 75%, #000);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 88%, #fff), var(--dsw-alias-state-business-primary, #4f7cff));
+  border: 1px solid var(--dsw-alias-button-primary-fill, var(--dsw-alias-state-business-primary, #4f7cff));
+  background: var(--dsw-alias-button-primary-fill, var(--dsw-alias-state-business-primary, #4f7cff));
   color: var(--dsw-alias-label-primary-inverted, #fff);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 22%),
-    0 4px 12px color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 32%, transparent);
 }
 
 .starCta:hover {
-  transform: translateY(-1px);
+  background: var(--dsw-alias-button-primary-hover, color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 88%, #000));
 }
 
 .feedbackCta {
   border: 1px solid var(--dsw-alias-border-l2, #cbd5e1);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #ffffff) 92%, transparent);
+  background: var(--dsw-alias-bg-base, #ffffff);
   color: var(--dsw-alias-label-primary, #0f172a);
 }
 
 .feedbackCta:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 55%, var(--dsw-alias-border-l2, #cbd5e1));
+  border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2, #cbd5e1));
+  background: var(--dsw-alias-interactive-bg-hover, rgb(148 163 184 / 12%));
 }
 
 .dismissButton {
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 50%, var(--dsw-alias-border-l2, #cbd5e1));
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 14%, var(--dsw-alias-bg-layer-1, #ffffff));
-  color: var(--dsw-alias-label-primary, #0f172a);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 42%, var(--dsw-alias-border-l2, #cbd5e1));
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 10%, var(--dsw-alias-bg-base, #ffffff));
+  color: var(--dsw-alias-state-business-primary, #4f7cff);
 }
 
 .dismissButton:hover {
-  transform: translateY(-1px);
   border-color: var(--dsw-alias-state-business-primary, #4f7cff);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4f7cff) 16%, var(--dsw-alias-bg-base, #ffffff));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrim { animation: none; }
+  .starCta,
+  .feedbackCta,
+  .dismissButton { transition: none; }
 }
 
 @keyframes fadeIn {

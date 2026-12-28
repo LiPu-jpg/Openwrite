@@ -10,6 +10,8 @@ import type { SessionId } from '@deepseek-ai/dsh-session';
  * uses. Hosts that still publish `current` keep their previous behaviour.
  */
 export declare function displayedSessionId(state: SessionListState): SessionId | undefined;
+export declare function isOpenWritePreset(preset: unknown): boolean;
+export declare function isSessionWriting(state: SessionListState, sessionId: SessionId | undefined): boolean;
 export declare function isWritingSession(state: SessionListState): boolean;
 export declare function watchWritingScope(source: {
     getSnapshot(): SessionListState;
