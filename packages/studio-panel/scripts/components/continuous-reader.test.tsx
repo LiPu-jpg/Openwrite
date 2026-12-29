@@ -169,5 +169,11 @@ describe('continuous reader refresh', () => {
     fireEvent.click(screen.getByRole('button', { name: /creation\.reader\.loadPrevious/ }))
     expect(await screen.findByText('Body of Chapter 40')).toBeTruthy()
     expect(fetch).toHaveBeenCalledTimes(2)
+
+    // Direct jump-to-chapter re-centers the window directly on chapter 5 in 1 request
+    const jumper = screen.getByLabelText('creation.reader.jumpChapter') as HTMLSelectElement
+    fireEvent.change(jumper, { target: { value: '4' } })
+    expect(await screen.findByText('Body of Chapter 5')).toBeTruthy()
+    expect(fetch).toHaveBeenCalledTimes(3)
   })
 })

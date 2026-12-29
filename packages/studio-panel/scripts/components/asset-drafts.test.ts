@@ -22,16 +22,16 @@ describe('session-local asset recovery cache', () => {
   })
 
   it('evicts the oldest draft after the bounded capacity is exceeded', () => {
-    const entries = Array.from({ length: 25 }, (_, index) => record('/cache-tests/bounded', String(index)))
+    const entries = Array.from({ length: 49 }, (_, index) => record('/cache-tests/bounded', String(index)))
     for (const entry of entries) expect(writeAssetDraft(entry)).toBe(true)
     expect(readAssetDraft(entries[0]!)).toBeNull()
-    expect(readAssetDraft(entries[24]!)).toBe(entries[24])
+    expect(readAssetDraft(entries[48]!)).toBe(entries[48])
     for (const entry of entries) removeAssetDraft(entry)
   })
 
   it('rejects oversized recovery records without claiming that they were saved', () => {
     const entry = record('/cache-tests/oversized')
-    entry.draft.bodyDraft = 'x'.repeat(4_000_001)
+    entry.draft.bodyDraft = 'x'.repeat(12_000_001)
     expect(writeAssetDraft(entry)).toBe(false)
     expect(readAssetDraft(entry)).toBeNull()
   })

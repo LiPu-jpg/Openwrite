@@ -135,11 +135,11 @@ function sendJson(res, status, payload) {
  * uploads at 1 KiB; without a cap here an authenticated browser session can
  * push an unbounded body into the host process's memory.
  */
-const MAX_PROXY_BODY_BYTES = 32 * 1024 * 1024;
-/** Ceiling for one proxied download (export / project archive). */
-const MAX_PROXY_DOWNLOAD_BYTES = 64 * 1024 * 1024;
+const MAX_PROXY_BODY_BYTES = 64 * 1024 * 1024;
+/** Ceiling for one proxied download (export / project archive). Matches StudioClient MAX_DOWNLOAD_BYTES. */
+const MAX_PROXY_DOWNLOAD_BYTES = 256 * 1024 * 1024;
 /** Per-stream ceiling on undelivered SSE bytes before the stream is dropped. */
-const MAX_SSE_PENDING_BYTES = 4 * 1024 * 1024;
+const MAX_SSE_PENDING_BYTES = 8 * 1024 * 1024;
 /** Concurrent invalidation streams allowed per workspace root. */
 const MAX_SSE_STREAMS_PER_ROOT = 64;
 /** Reap an SSE connection that has been silent this long (half-open peers). */

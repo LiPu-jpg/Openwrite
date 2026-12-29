@@ -13,8 +13,8 @@ export interface AssetDraftRecord extends AssetDraftIdentity {
 const drafts = new Map<string, AssetDraftRecord>()
 const sizes = new Map<string, number>()
 let characterCount = 0
-const MAX_ENTRIES = 24
-const MAX_CHARACTERS = 4_000_000
+const MAX_ENTRIES = 48
+const MAX_CHARACTERS = 12_000_000
 const keyOf = ({ workspaceId, root, kind, id }: AssetDraftIdentity) => JSON.stringify([workspaceId, root, kind, id])
 const valid = (identity: AssetDraftIdentity) => identity.workspaceId !== '' && identity.root !== '' && identity.id !== '' && ['character', 'world'].includes(identity.kind)
 

@@ -67,6 +67,14 @@ function detailFromMutation(value: unknown): ReturnType<typeof parseManuscriptIm
  */
 const ACTIVE_IMPORT_STATUSES = new Set(['running'])
 const RESUMABLE_IMPORT_STATUSES = new Set(['ready_to_publish', 'published', 'awaiting_reconciliation', 'failed'])
+const IMPORT_PAGE_THRESHOLD = 20
+const IMPORT_PAGE_SIZE = 20
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${String(bytes)} B`
+}
 
 export function ManuscriptImportWorkspace(props: WorkspaceProps) {
   const { fetchStudioApi, postStudioApi, t, busy, setBusy, say, workspaceReady, tasksEpoch } = props
@@ -75,9 +83,13 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
   const [detail, setDetail] = useState<ReturnType<typeof parseManuscriptImportDetail> | null>(null)
   const [chapters, setChapters] = useState<ManuscriptImportChapterDto[]>([])
   const [filename, setFilename] = useState('')
+  const [fileBytes, setFileBytes] = useState(0)
   const [content, setContent] = useState('')
   const [arcId, setArcId] = useState('arc_001')
   const [startNumber, setStartNumber] = useState('')
+  const [chapterFilter, setChapterFilter] = useState('')
+  const [chapterPage, setChapterPage] = useState(0)
+  const [expandedProse, setExpandedProse] = useState<ReadonlySet<number>>(new Set())
   const [loading, setLoading] = useState(false)
   const [reload, setReload] = useState(0)
   const [awaitingRun, setAwaitingRun] = useState(false)
@@ -101,6 +113,9 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
 
   useEffect(() => {
     setAwaitingRun(false)
+    setChapterFilter('')
+    setChapterPage(0)
+    setExpandedProse(new Set())
   }, [selectedId])
 
   useEffect(() => {
@@ -157,6 +172,7 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
       return
     }
     setFilename(file.name)
+    setFileBytes(file.size)
     setContent(text)
   }
 
@@ -170,6 +186,7 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
       })
       updateFromMutation(result)
       setFilename('')
+      setFileBytes(0)
       setContent('')
       if (fileRef.current !== null) fileRef.current.value = ''
       say(t('tools.import.workspace.prepared'))
@@ -268,6 +285,27 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
   const editable = operation?.status === 'awaiting_confirmation' && operation.publication.committed === false
   const canDiscard = operation !== null && operation.publication.committed === false && ['awaiting_confirmation', 'ready_to_publish', 'failed'].includes(operation.status)
   const canRun = operation !== null && RESUMABLE_IMPORT_STATUSES.has(operation.status) && (operation.failure?.recoverable ?? true)
+  const isLargeImport = chapters.length > IMPORT_PAGE_THRESHOLD
+  const filteredIndexedChapters = useMemo(() => {
+    const q = chapterFilter.trim().toLocaleLowerCase()
+    const indexed = chapters.map((chapter, index) => ({ chapter, index }))
+    if (q === '') return indexed
+    return indexed.filter(({ chapter }) =>
+      `${chapter.chapter_id} ${chapter.title}`.toLocaleLowerCase().includes(q))
+  }, [chapterFilter, chapters])
+  const totalPages = Math.max(1, Math.ceil(filteredIndexedChapters.length / IMPORT_PAGE_SIZE))
+  const safePage = Math.min(chapterPage, totalPages - 1)
+  const pageStart = isLargeImport ? safePage * IMPORT_PAGE_SIZE : 0
+  const pageEnd = isLargeImport ? Math.min(filteredIndexedChapters.length, pageStart + IMPORT_PAGE_SIZE) : filteredIndexedChapters.length
+  const visibleChapters = filteredIndexedChapters.slice(pageStart, pageEnd)
+  const toggleProse = (index: number) => {
+    setExpandedProse(previous => {
+      const next = new Set(previous)
+      if (next.has(index)) next.delete(index)
+      else next.add(index)
+      return next
+    })
+  }
 
   return <div className={css.transferWorkspace}>
     <header className={css.transferWorkspaceHeader}>
@@ -290,6 +328,14 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
         <div className={css.importPrepare}>
           <h3>{t('tools.import.workspace.new')}</h3>
           <input ref={fileRef} aria-label={t('tools.import.workspace.file')} type="file" accept=".md,.markdown,.txt" onChange={event => void chooseFile(event)} />
+          {filename !== '' && content !== '' && (
+            <small className={css.importFileMeta}>
+              {t('tools.import.workspace.fileReady')
+                .replace('{name}', filename)
+                .replace('{size}', formatBytes(fileBytes || new Blob([content]).size))
+                .replace('{chars}', content.length.toLocaleString())}
+            </small>
+          )}
           <label>{t('tools.import.workspace.arc')}<input value={arcId} onChange={event => setArcId(event.target.value)} /></label>
           <label>{t('tools.import.start')}<input value={startNumber} inputMode="numeric" placeholder={t('tools.import.startAuto')}
             onChange={event => setStartNumber(event.target.value.replace(/[^0-9]/g, ''))} /></label>
@@ -318,23 +364,56 @@ export function ManuscriptImportWorkspace(props: WorkspaceProps) {
           </div>}
           {detail?.preview !== null && detail?.preview !== undefined && <section className={css.importStructure}>
             <header><h3>{t('tools.import.workspace.structure')}</h3><code>{detail.preview.revision}</code></header>
-            {chapters.map((chapter, index) => <article key={`${chapter.chapter_id}-${String(index)}`}>
-              <div>
-                <input aria-label={`${t('tools.import.workspace.chapterId')} ${String(index + 1)}`} value={chapter.chapter_id}
-                  disabled={!editable} onChange={event => changeChapter(index, 'chapter_id', event.target.value)} />
-                <input aria-label={`${t('tools.import.workspace.chapterTitle')} ${String(index + 1)}`} value={chapter.title}
-                  disabled={!editable} onChange={event => changeChapter(index, 'title', event.target.value)} />
-                {editable && <span>
-                  <button type="button" aria-label={t('tools.import.workspace.moveUp')} disabled={index === 0} onClick={() => moveChapter(index, -1)}><ChevronUp size={13} /></button>
-                  <button type="button" aria-label={t('tools.import.workspace.moveDown')} disabled={index === chapters.length - 1} onClick={() => moveChapter(index, 1)}><ChevronDown size={13} /></button>
-                  <button type="button" aria-label={t('tools.import.workspace.remove')} disabled={chapters.length === 1}
-                    onClick={() => setChapters(previous => previous.filter((_, at) => at !== index))}><Trash2 size={13} /></button>
-                </span>}
+            {isLargeImport && (
+              <div className={css.importPager}>
+                <input type="search" aria-label={t('tools.import.workspace.filterChapters')}
+                  placeholder={t('tools.import.workspace.filterChapters')}
+                  value={chapterFilter}
+                  onChange={event => { setChapterFilter(event.target.value); setChapterPage(0) }} />
+                <span>
+                  {filteredIndexedChapters.length === 0
+                    ? '0 / 0'
+                    : t('tools.import.workspace.pageInfo')
+                      .replace('{start}', String(pageStart + 1))
+                      .replace('{end}', String(pageEnd))
+                      .replace('{total}', String(filteredIndexedChapters.length))}
+                </span>
+                <button type="button" className={css.actionButton} disabled={safePage <= 0}
+                  onClick={() => setChapterPage(value => Math.max(0, value - 1))}>{t('tools.import.workspace.prevPage')}</button>
+                <button type="button" className={css.actionButton} disabled={safePage >= totalPages - 1}
+                  onClick={() => setChapterPage(value => Math.min(totalPages - 1, value + 1))}>{t('tools.import.workspace.nextPage')}</button>
               </div>
-              <textarea aria-label={`${t('tools.import.workspace.chapterContent')} ${String(index + 1)}`} value={chapter.content}
-                disabled={!editable} onChange={event => changeChapter(index, 'content', event.target.value)} />
-              <small>{chapter.writing_units} {t('tools.export.units')}</small>
-            </article>)}
+            )}
+            {visibleChapters.map(({ chapter, index }) => {
+              const showTextarea = !isLargeImport || expandedProse.has(index)
+              const excerpt = chapter.content.replace(/\s+/g, ' ').trim().slice(0, 140)
+              return <article key={`${chapter.chapter_id}-${String(index)}`}>
+                <div>
+                  <input aria-label={`${t('tools.import.workspace.chapterId')} ${String(index + 1)}`} value={chapter.chapter_id}
+                    disabled={!editable} onChange={event => changeChapter(index, 'chapter_id', event.target.value)} />
+                  <input aria-label={`${t('tools.import.workspace.chapterTitle')} ${String(index + 1)}`} value={chapter.title}
+                    disabled={!editable} onChange={event => changeChapter(index, 'title', event.target.value)} />
+                  <span>
+                    {isLargeImport && (
+                      <button type="button" className={css.importToggleProse} onClick={() => toggleProse(index)}>
+                        {showTextarea ? t('tools.import.workspace.hideProse') : t('tools.import.workspace.editProse')}
+                      </button>
+                    )}
+                    {editable && <>
+                      <button type="button" aria-label={t('tools.import.workspace.moveUp')} disabled={index === 0} onClick={() => moveChapter(index, -1)}><ChevronUp size={13} /></button>
+                      <button type="button" aria-label={t('tools.import.workspace.moveDown')} disabled={index === chapters.length - 1} onClick={() => moveChapter(index, 1)}><ChevronDown size={13} /></button>
+                      <button type="button" aria-label={t('tools.import.workspace.remove')} disabled={chapters.length === 1}
+                        onClick={() => setChapters(previous => previous.filter((_, at) => at !== index))}><Trash2 size={13} /></button>
+                    </>}
+                  </span>
+                </div>
+                {showTextarea
+                  ? <textarea aria-label={`${t('tools.import.workspace.chapterContent')} ${String(index + 1)}`} value={chapter.content}
+                      disabled={!editable} onChange={event => changeChapter(index, 'content', event.target.value)} />
+                  : <p className={css.importExcerpt}>{excerpt}{chapter.content.length > 140 ? '…' : ''}</p>}
+                <small>{chapter.writing_units.toLocaleString()} {t('tools.export.units')}</small>
+              </article>
+            })}
             {editable && <div className={css.transferActions}>
               <button type="button" className={css.actionButton} onClick={addChapter}><Plus size={13} />{t('tools.import.workspace.addChapter')}</button>
               <button type="button" className={css.actionButton} disabled={busy !== '' || chapters.some(chapter => chapter.content.trim() === '')}

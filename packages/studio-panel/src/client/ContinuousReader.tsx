@@ -74,7 +74,10 @@ export function ContinuousReader({
   const [loadingMore, setLoadingMore] = useState<'previous' | 'next' | null>(null)
   const [loadError, setLoadError] = useState('')
   const [reload, setReload] = useState(0)
+  const [fetchAnchor, setFetchAnchor] = useState<number | null>(null)
+  const [selectedJump, setSelectedJump] = useState<number | null>(null)
   const scrolledInitialRef = useRef(false)
+  const readerRef = useRef<HTMLElement>(null)
   const chaptersRef = useRef(chapters)
   chaptersRef.current = chapters
   const chaptersSignature = JSON.stringify(chapters.map(chapter => [
@@ -83,6 +86,12 @@ export function ContinuousReader({
   const activeOccurrence = useMemo(() => chapters.findIndex(chapter =>
     activeOccurrenceId !== '' ? chapter.occurrenceId === activeOccurrenceId : chapter.path === activePath),
   [activeOccurrenceId, activePath, chapters])
+  const effectiveFetchAnchor = fetchAnchor !== null && fetchAnchor >= 0 && fetchAnchor < chapters.length
+    ? fetchAnchor
+    : activeOccurrence
+  const effectiveSelectedJump = selectedJump !== null && selectedJump >= 0 && selectedJump < chapters.length
+    ? selectedJump
+    : effectiveFetchAnchor
   const isWindowed = chapters.length > WINDOWED_THRESHOLD
   const canonical = chapters.length > 0 && readingOrderRevision !== '' &&
     chapters.every(chapter => chapter.occurrenceId !== '' && chapter.documentId !== '')
@@ -147,7 +156,7 @@ export function ContinuousReader({
         return
       }
       if (isWindowed) {
-        const anchorIndex = activeOccurrence >= 0 ? activeOccurrence : 0
+        const anchorIndex = effectiveFetchAnchor >= 0 ? effectiveFetchAnchor : 0
         if (canonical) {
           const anchorId = list[anchorIndex]?.occurrenceId ?? ''
           if (anchorId !== '') {
@@ -219,18 +228,44 @@ export function ContinuousReader({
       setState('ready')
     })
     return () => { cancelled = true }
-  }, [canonical, chaptersSignature, fetchCanonicalWindow, fetchLegacyRange, fetchStudioApi, isWindowed, readingOrderRevision, reload])
+  }, [canonical, chaptersSignature, effectiveFetchAnchor, fetchCanonicalWindow, fetchLegacyRange, fetchStudioApi, isWindowed, readingOrderRevision, reload])
 
-  // On long windowed books, scroll the active chapter card into view once loaded
-  // so opening Continuous Reader from ch_107 lands right on ch_107.
-  useEffect(() => {
-    if (!isWindowed || state !== 'ready' || scrolledInitialRef.current || activeOccurrence < 0) return
-    const target = document.getElementById(`reader-chapter-${String(activeOccurrence)}`)
-    if (target !== null) {
-      scrolledInitialRef.current = true
-      target.scrollIntoView?.({ block: 'start' })
+  const scrollChapterIntoReader = useCallback((index: number): boolean => {
+    const container = readerRef.current
+    const target = document.getElementById(`reader-chapter-${String(index)}`)
+    if (target === null) return false
+    if (container !== null && container.scrollHeight > container.clientHeight) {
+      const containerRect = container.getBoundingClientRect()
+      const targetRect = target.getBoundingClientRect()
+      const nextTop = Math.max(0, container.scrollTop + targetRect.top - containerRect.top - 78)
+      if (typeof container.scrollTo === 'function') container.scrollTo({ top: nextTop, behavior: 'instant' as ScrollBehavior })
+      else container.scrollTop = nextTop
     }
-  }, [activeOccurrence, documents.length, isWindowed, state])
+    return true
+  }, [])
+
+  // On long windowed books, scroll the active/jumped chapter card into view inside
+  // the reader pane itself without scrolling DSH's outer host viewport.
+  useEffect(() => {
+    if (!isWindowed || state !== 'ready' || scrolledInitialRef.current || effectiveSelectedJump < 0) return
+    const raf = window.requestAnimationFrame(() => {
+      if (scrollChapterIntoReader(effectiveSelectedJump)) {
+        scrolledInitialRef.current = true
+      }
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [documents.length, effectiveSelectedJump, isWindowed, scrollChapterIntoReader, state])
+
+  const jumpToChapter = (index: number) => {
+    if (!Number.isInteger(index) || index < 0 || index >= chapters.length) return
+    setSelectedJump(index)
+    if (document.getElementById(`reader-chapter-${String(index)}`) !== null) {
+      scrollChapterIntoReader(index)
+      return
+    }
+    scrolledInitialRef.current = false
+    setFetchAnchor(index)
+  }
 
   const firstLoaded = documents[0]?.occurrence ?? -1
   const lastLoaded = documents.at(-1)?.occurrence ?? -1
@@ -291,15 +326,29 @@ export function ContinuousReader({
         .replace('{chapters}', String(documents.length))
         .replace('{words}', totalWords.toLocaleString())} · `
 
-  return <section className={css.continuousReader} aria-label={t('creation.reader.title')}>
+  return <section ref={readerRef} className={css.continuousReader} aria-label={t('creation.reader.title')}>
     <header className={css.readerHeader}>
       <div>
         <strong>{t('creation.reader.title')}</strong>
         <span>{summaryPrefix}{t('creation.reader.readOnly')}</span>
       </div>
-      <button type="button" disabled={state === 'loading' || loadingMore !== null} onClick={() => setReload(value => value + 1)}>
-        {t('creation.reader.refresh')}
-      </button>
+      <div className={css.readerHeaderActions}>
+        {chapters.length > 1 && (
+          <select className={css.readerJumpSelect} aria-label={t('creation.reader.jumpChapter')}
+            value={effectiveSelectedJump >= 0 ? String(effectiveSelectedJump) : '0'}
+            disabled={state === 'loading' || loadingMore !== null}
+            onChange={event => jumpToChapter(Number(event.target.value))}>
+            {chapters.map((chapter, index) => (
+              <option key={chapter.occurrenceId || `${String(index)}:${chapter.path}`} value={String(index)}>
+                {String(index + 1).padStart(2, '0')} · {chapter.title}
+              </option>
+            ))}
+          </select>
+        )}
+        <button type="button" disabled={state === 'loading' || loadingMore !== null} onClick={() => setReload(value => value + 1)}>
+          {t('creation.reader.refresh')}
+        </button>
+      </div>
     </header>
     {state === 'loading' && <div className={css.centerNotice} role="status">{t('creation.reader.loading')}</div>}
     {loadError !== '' && <div className={css.readerError} role="alert">{loadError}</div>}

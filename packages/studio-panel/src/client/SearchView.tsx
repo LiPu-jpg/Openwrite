@@ -43,7 +43,11 @@ const DEBOUNCE_MS = 350
  * view on the loading notice forever: after this the request is dropped and
  * the error state offers a retry.
  */
-const SEARCH_TIMEOUT_MS = 15_000
+const SEARCH_TIMEOUT_MS = 30_000
+
+/** Result limits supported by Core ProjectSearchIndex (cap 50). */
+const RESULT_LIMITS = [20, 50] as const
+type ResultLimit = (typeof RESULT_LIMITS)[number]
 
 /** Canonical scope values, display order (server: CANONICAL_SEARCH_SCOPES). */
 const SCOPES = ['all', 'outline', 'core', 'characters', 'settings', 'continuity', 'chapters', 'sources'] as const
@@ -163,6 +167,7 @@ export function SearchView({ fetchStudioApi, postStudioApi, t }: SearchViewProps
   const workbench = useWorkbench()
   const [input, setInput] = useState('')
   const [scope, setScope] = useState<Scope>('all')
+  const [limit, setLimit] = useState<ResultLimit>(20)
   const [state, setState] = useState<LoadState>('idle')
   const [payload, setPayload] = useState<SearchPayload | null>(null)
   const [error, setError] = useState('')
@@ -230,7 +235,7 @@ export function SearchView({ fetchStudioApi, postStudioApi, t }: SearchViewProps
         setTimedOut(true)
         setState('error')
       }, SEARCH_TIMEOUT_MS)
-      fetchStudioApi(`/search?q=${encodeURIComponent(query)}&scope=${scope}&limit=20`)
+      fetchStudioApi(`/search?q=${encodeURIComponent(query)}&scope=${scope}&limit=${String(limit)}`)
         .then((data) => {
           if (cancelled) return
           if (watchdog !== undefined) clearTimeout(watchdog)
@@ -249,7 +254,7 @@ export function SearchView({ fetchStudioApi, postStudioApi, t }: SearchViewProps
       clearTimeout(timer)
       if (watchdog !== undefined) clearTimeout(watchdog)
     }
-  }, [input, scope, nonce, fetchStudioApi])
+  }, [input, scope, limit, nonce, fetchStudioApi])
 
   /** Open the inline preview: fetch the hit document, keep the hit line. */
   const openPreview = useCallback((result: SearchResult) => {
@@ -469,6 +474,24 @@ export function SearchView({ fetchStudioApi, postStudioApi, t }: SearchViewProps
           >
             {SCOPES.map(item => (
               <option key={item} value={item}>{t(`search.scope.${item}`)}</option>
+            ))}
+          </select>
+          <select
+            className={css.scopeSelect}
+            aria-label={t('search.limitLabel')}
+            value={String(limit)}
+            onChange={(event) => {
+              const next = Number(event.target.value)
+              if (next === 20 || next === 50) {
+                previewRequestRef.current += 1
+                setLimit(next)
+                setPreview(null)
+                resetChangePlan()
+              }
+            }}
+          >
+            {RESULT_LIMITS.map(item => (
+              <option key={item} value={String(item)}>{t('search.limitOption').replace('{count}', String(item))}</option>
             ))}
           </select>
           {engineLabel !== '' && (

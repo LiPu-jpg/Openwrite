@@ -128,6 +128,7 @@ export type StudioPanelKey =
   | 'creation.reader.loadPrevious'
   | 'creation.reader.loadNext'
   | 'creation.reader.loadingMore'
+  | 'creation.reader.jumpChapter'
   | 'creation.reader.details'
   | 'creation.reader.loading'
   | 'creation.reader.refresh'
@@ -213,6 +214,10 @@ export type StudioPanelKey =
   | 'creation.context.reported'
   | 'creation.context.unavailable'
   | 'creation.context.sessionSeparate'
+  | 'creation.context.compression'
+  | 'creation.context.compressionTier'
+  | 'creation.context.compressionNone'
+  | 'creation.context.compressionApplied'
   | 'creation.context.retrieval'
   | 'creation.context.sources'
   | 'creation.context.protected'
@@ -221,6 +226,48 @@ export type StudioPanelKey =
   | 'creation.context.missing'
   | 'creation.context.excluded'
   | 'creation.context.fullText'
+  | 'creation.context.enum.not_reported_by_session_runtime'
+  | 'creation.context.enum.no_match'
+  | 'creation.context.enum.not_queried'
+  | 'creation.context.enum.no_eligible_distant_context'
+  | 'creation.context.enum.ready'
+  | 'creation.context.enum.unavailable'
+  | 'creation.context.enum.matched'
+  | 'creation.context.enum.selected'
+  | 'creation.context.enum.compressed'
+  | 'creation.context.enum.excluded'
+  | 'creation.context.enum.input_budget'
+  | 'creation.context.enum.author_intent'
+  | 'creation.context.enum.creative_focus'
+  | 'creation.context.enum.core_documents'
+  | 'creation.context.enum.story_background'
+  | 'creation.context.enum.historical_arc_summaries'
+  | 'creation.context.enum.current_arc_sections'
+  | 'creation.context.enum.chapter_requirements'
+  | 'creation.context.enum.scene_context'
+  | 'creation.context.enum.previous_chapter_content'
+  | 'creation.context.enum.character_states'
+  | 'creation.context.enum.semantic_references'
+  | 'creation.context.enum.protagonist_state'
+  | 'creation.context.enum.character_documents'
+  | 'creation.context.enum.setting_documents'
+  | 'creation.context.enum.continuity_documents'
+  | 'creation.context.enum.style_documents'
+  | 'creation.context.enum.book_level_author_direction'
+  | 'creation.context.enum.active_author_focus'
+  | 'creation.context.enum.book_level_canon'
+  | 'creation.context.enum.target_chapter_outline'
+  | 'creation.context.enum.current_revision_scene_outline'
+  | 'creation.context.enum.long_range_continuity'
+  | 'creation.context.enum.target_arc_structure'
+  | 'creation.context.enum.immediate_prose_continuity'
+  | 'creation.context.enum.target_chapter_mentions_and_runtime_state'
+  | 'creation.context.enum.semantic_retrieval_for_distant_relevance'
+  | 'creation.context.enum.target_chapter_character_state'
+  | 'creation.context.enum.runtime_canon'
+  | 'creation.context.enum.characters_named_by_target_chapter'
+  | 'creation.context.enum.settings_named_by_target_chapter'
+  | 'creation.context.enum.active_style_stack'
   | 'creation.reviewEmpty'
   | 'creation.review.stale'
   | 'creation.review.casUnavailable'
@@ -426,6 +473,9 @@ export type StudioPanelKey =
   | 'outline.drafted'
   | 'outline.planned'
   | 'outline.draftedCount'
+  | 'outline.totalCount'
+  | 'outline.filterPlaceholder'
+  | 'outline.filterNoMatch'
   | 'outline.addChild'
   | 'outline.addAfter'
   | 'outline.addVolume'
@@ -539,6 +589,13 @@ export type StudioPanelKey =
   | 'tools.import.workspace.select'
   | 'tools.import.workspace.chapters'
   | 'tools.import.workspace.structure'
+  | 'tools.import.workspace.filterChapters'
+  | 'tools.import.workspace.pageInfo'
+  | 'tools.import.workspace.prevPage'
+  | 'tools.import.workspace.nextPage'
+  | 'tools.import.workspace.editProse'
+  | 'tools.import.workspace.hideProse'
+  | 'tools.import.workspace.fileReady'
   | 'tools.import.workspace.chapterId'
   | 'tools.import.workspace.chapterTitle'
   | 'tools.import.workspace.chapterContent'
@@ -878,6 +935,11 @@ export type StudioPanelKey =
   | 'graph.truth.currentState'
   | 'graph.truth.ledger'
   | 'graph.truth.relationships'
+  | 'graph.truth.latestFirst'
+  | 'graph.truth.originalOrder'
+  | 'graph.truth.expand'
+  | 'graph.truth.collapse'
+  | 'graph.truth.chars'
   | 'graph.workflows'
   | 'graph.workflow.currentStage'
   | 'graph.workflow.executionHint'
@@ -1194,6 +1256,8 @@ export type StudioPanelKey =
   | 'search.indexed'
   | 'search.timeout'
   | 'search.scope.all'
+  | 'search.limitLabel'
+  | 'search.limitOption'
   | 'search.scope.outline'
   | 'search.scope.core'
   | 'search.scope.characters'
@@ -1489,6 +1553,7 @@ export const zh: Record<StudioPanelKey, string> = {
   'creation.reader.loadPrevious': '加载更早章节（还有 {count} 章）',
   'creation.reader.loadNext': '加载后续章节（还有 {count} 章）',
   'creation.reader.loadingMore': '正在载入更多章节…',
+  'creation.reader.jumpChapter': '跳转章节',
   'creation.reader.details': '版本信息',
   'creation.reader.loading': '正在载入全书正文…',
   'creation.reader.refresh': '刷新正文',
@@ -1574,6 +1639,10 @@ export const zh: Record<StudioPanelKey, string> = {
   'creation.context.reported': '已报告',
   'creation.context.unavailable': '不可用',
   'creation.context.sessionSeparate': '由 dsh 会话运行时独立计量，不与写章请求相加。',
+  'creation.context.compression': '分级压缩状态',
+  'creation.context.compressionTier': 'L{level} · 占用 {ratio}%',
+  'creation.context.compressionNone': '预算充裕，完整保留',
+  'creation.context.compressionApplied': '已分级压缩',
   'creation.context.retrieval': '语义检索',
   'creation.context.sources': '实际来源与选择结果',
   'creation.context.protected': '受保护',
@@ -1582,6 +1651,48 @@ export const zh: Record<StudioPanelKey, string> = {
   'creation.context.missing': '缺失',
   'creation.context.excluded': '已排除',
   'creation.context.fullText': '查看最终渲染文本',
+  'creation.context.enum.not_reported_by_session_runtime': '会话运行时未单独上报',
+  'creation.context.enum.no_match': '无远距命中',
+  'creation.context.enum.not_queried': '未触发检索',
+  'creation.context.enum.no_eligible_distant_context': '当前章暂无需要跨卷语义召回的远距线索',
+  'creation.context.enum.ready': '索引就绪',
+  'creation.context.enum.unavailable': '未启用',
+  'creation.context.enum.matched': '已命中',
+  'creation.context.enum.selected': '已选用',
+  'creation.context.enum.compressed': '已压缩',
+  'creation.context.enum.excluded': '已排除',
+  'creation.context.enum.input_budget': '受输入预算限制',
+  'creation.context.enum.author_intent': '作者意图',
+  'creation.context.enum.creative_focus': '创作罗盘',
+  'creation.context.enum.core_documents': '故事基石',
+  'creation.context.enum.story_background': '故事背景',
+  'creation.context.enum.historical_arc_summaries': '历史篇梗概',
+  'creation.context.enum.current_arc_sections': '当前篇各节梗概',
+  'creation.context.enum.chapter_requirements': '本章大纲要求',
+  'creation.context.enum.scene_context': '本章场景结构',
+  'creation.context.enum.previous_chapter_content': '上一章正文',
+  'creation.context.enum.character_states': '人物动态状态',
+  'creation.context.enum.semantic_references': '远程语义召回',
+  'creation.context.enum.protagonist_state': '主角状态',
+  'creation.context.enum.character_documents': '出场人物档案',
+  'creation.context.enum.setting_documents': '世界观与设定',
+  'creation.context.enum.continuity_documents': '真相台账（状态/账本/关系）',
+  'creation.context.enum.style_documents': '文风规范',
+  'creation.context.enum.book_level_author_direction': '全书长期创作方向',
+  'creation.context.enum.active_author_focus': '当前阶段最高优先级焦点',
+  'creation.context.enum.book_level_canon': '全书核心正典',
+  'creation.context.enum.target_chapter_outline': '目标章节大纲约束',
+  'creation.context.enum.current_revision_scene_outline': '当前版本场景大纲',
+  'creation.context.enum.long_range_continuity': '跨篇长程剧情梗概',
+  'creation.context.enum.target_arc_structure': '当前篇各节结构',
+  'creation.context.enum.immediate_prose_continuity': '前章正文衔接',
+  'creation.context.enum.target_chapter_mentions_and_runtime_state': '本章出场角色内联状态',
+  'creation.context.enum.semantic_retrieval_for_distant_relevance': '远距剧情语义召回',
+  'creation.context.enum.target_chapter_character_state': '主角当前运行态',
+  'creation.context.enum.runtime_canon': '运行态连续性正典',
+  'creation.context.enum.characters_named_by_target_chapter': '本章提名出场人物',
+  'creation.context.enum.settings_named_by_target_chapter': '本章涉及世界观设定',
+  'creation.context.enum.active_style_stack': '生效文风栈',
   'creation.reviewEmpty': '本章暂无审稿结果。',
   'creation.review.stale': '审稿基于旧正文。请先复评，旧问题不可直接生成修订。',
   'creation.review.casUnavailable': '尚未取得可校验的审稿与正文 revision，刷新后才能生成修订。',
@@ -1787,6 +1898,9 @@ export const zh: Record<StudioPanelKey, string> = {
   'outline.drafted': '已成稿',
   'outline.planned': '待写',
   'outline.draftedCount': '已成稿章节',
+  'outline.totalCount': '总章节',
+  'outline.filterPlaceholder': '筛选篇/节/章…',
+  'outline.filterNoMatch': '没有匹配的大纲节点',
   'outline.addChild': '新增下级',
   'outline.addAfter': '新增同级',
   'outline.addVolume': '新增卷',
@@ -1900,6 +2014,13 @@ export const zh: Record<StudioPanelKey, string> = {
   'tools.import.workspace.select': '选择一条导入记录查看详情',
   'tools.import.workspace.chapters': '章',
   'tools.import.workspace.structure': '章节边界与标题',
+  'tools.import.workspace.filterChapters': '筛选章节标题或编号…',
+  'tools.import.workspace.pageInfo': '第 {start}–{end} 章 / 共 {total} 章',
+  'tools.import.workspace.prevPage': '上一页',
+  'tools.import.workspace.nextPage': '下一页',
+  'tools.import.workspace.editProse': '展开正文',
+  'tools.import.workspace.hideProse': '收起正文',
+  'tools.import.workspace.fileReady': '已读取 {name}（{size} · 约 {chars} 字）',
   'tools.import.workspace.chapterId': '章节 ID',
   'tools.import.workspace.chapterTitle': '章节标题',
   'tools.import.workspace.chapterContent': '章节正文',
@@ -2265,6 +2386,11 @@ export const zh: Record<StudioPanelKey, string> = {
   'graph.truth.currentState': '当前状态',
   'graph.truth.ledger': '资源账本',
   'graph.truth.relationships': '关系矩阵',
+  'graph.truth.latestFirst': '最新章节优先',
+  'graph.truth.originalOrder': '按原顺序显示',
+  'graph.truth.expand': '展开全文',
+  'graph.truth.collapse': '收起高度',
+  'graph.truth.chars': '约 {count} 字',
   'graph.workflows': '工作流',
   'graph.workflow.currentStage': '当前阶段',
   'graph.workflow.executionHint': '此图显示步骤是否执行完成；审稿步骤完成不代表交付通过，交付结论请查看交付验收。',
@@ -2586,6 +2712,8 @@ export const zh: Record<StudioPanelKey, string> = {
   'search.indexed': '已索引',
   'search.timeout': '搜索请求超时。请确认 Studio 正在运行后重试。',
   'search.scope.all': '全部',
+  'search.limitLabel': '条数上限',
+  'search.limitOption': '前 {count} 条',
   'search.scope.outline': '大纲',
   'search.scope.core': '作品核心',
   'search.scope.characters': '角色',
@@ -2860,6 +2988,7 @@ export const en: Record<StudioPanelKey, string> = {
   'creation.reader.loadPrevious': 'Load earlier chapters ({count} more)',
   'creation.reader.loadNext': 'Load more chapters ({count} more)',
   'creation.reader.loadingMore': 'Loading more chapters…',
+  'creation.reader.jumpChapter': 'Jump to chapter',
   'creation.reader.details': 'Revision info',
   'creation.reader.loading': 'Loading the manuscript…',
   'creation.reader.refresh': 'Refresh manuscript',
@@ -2945,6 +3074,10 @@ export const en: Record<StudioPanelKey, string> = {
   'creation.context.reported': 'Reported',
   'creation.context.unavailable': 'Unavailable',
   'creation.context.sessionSeparate': 'Measured separately by the dsh session runtime and never added to the writing request.',
+  'creation.context.compression': 'Tiered compression',
+  'creation.context.compressionTier': 'L{level} · {ratio}% used',
+  'creation.context.compressionNone': 'Within budget, full retention',
+  'creation.context.compressionApplied': 'Compressed',
   'creation.context.retrieval': 'Semantic retrieval',
   'creation.context.sources': 'Actual sources and selection results',
   'creation.context.protected': 'Protected',
@@ -2953,6 +3086,48 @@ export const en: Record<StudioPanelKey, string> = {
   'creation.context.missing': 'Missing',
   'creation.context.excluded': 'Excluded',
   'creation.context.fullText': 'View final rendered text',
+  'creation.context.enum.not_reported_by_session_runtime': 'Not reported by session runtime',
+  'creation.context.enum.no_match': 'No distant hit',
+  'creation.context.enum.not_queried': 'Not queried',
+  'creation.context.enum.no_eligible_distant_context': 'No distant cross-arc context eligible for this chapter',
+  'creation.context.enum.ready': 'Ready',
+  'creation.context.enum.unavailable': 'Unavailable',
+  'creation.context.enum.matched': 'Matched',
+  'creation.context.enum.selected': 'Selected',
+  'creation.context.enum.compressed': 'Compressed',
+  'creation.context.enum.excluded': 'Excluded',
+  'creation.context.enum.input_budget': 'Input budget',
+  'creation.context.enum.author_intent': 'Author intent',
+  'creation.context.enum.creative_focus': 'Creative focus',
+  'creation.context.enum.core_documents': 'Core documents',
+  'creation.context.enum.story_background': 'Story background',
+  'creation.context.enum.historical_arc_summaries': 'Historical arc summaries',
+  'creation.context.enum.current_arc_sections': 'Current arc sections',
+  'creation.context.enum.chapter_requirements': 'Chapter requirements',
+  'creation.context.enum.scene_context': 'Scene context',
+  'creation.context.enum.previous_chapter_content': 'Previous chapter prose',
+  'creation.context.enum.character_states': 'Character dynamic states',
+  'creation.context.enum.semantic_references': 'Semantic references',
+  'creation.context.enum.protagonist_state': 'Protagonist state',
+  'creation.context.enum.character_documents': 'Active character profiles',
+  'creation.context.enum.setting_documents': 'World & settings',
+  'creation.context.enum.continuity_documents': 'Truth ledger (state/ledger/relations)',
+  'creation.context.enum.style_documents': 'Style stack',
+  'creation.context.enum.book_level_author_direction': 'Book-level author direction',
+  'creation.context.enum.active_author_focus': 'Active author focus',
+  'creation.context.enum.book_level_canon': 'Book-level canon',
+  'creation.context.enum.target_chapter_outline': 'Target chapter outline',
+  'creation.context.enum.current_revision_scene_outline': 'Current scene outline',
+  'creation.context.enum.long_range_continuity': 'Long-range continuity',
+  'creation.context.enum.target_arc_structure': 'Current arc structure',
+  'creation.context.enum.immediate_prose_continuity': 'Immediate prose continuity',
+  'creation.context.enum.target_chapter_mentions_and_runtime_state': 'Target chapter character states',
+  'creation.context.enum.semantic_retrieval_for_distant_relevance': 'Distant semantic retrieval',
+  'creation.context.enum.target_chapter_character_state': 'Protagonist live state',
+  'creation.context.enum.runtime_canon': 'Runtime canon',
+  'creation.context.enum.characters_named_by_target_chapter': 'Characters named in chapter',
+  'creation.context.enum.settings_named_by_target_chapter': 'Settings named in chapter',
+  'creation.context.enum.active_style_stack': 'Active style stack',
   'creation.reviewEmpty': 'This chapter has not been reviewed.',
   'creation.review.stale': 'This review targets an older manuscript. Run review again before creating a revision.',
   'creation.review.casUnavailable': 'Verified review and manuscript revisions are not available yet. Refresh before generating a revision.',
@@ -3158,6 +3333,9 @@ export const en: Record<StudioPanelKey, string> = {
   'outline.drafted': 'Drafted',
   'outline.planned': 'Planned',
   'outline.draftedCount': 'Drafted chapters',
+  'outline.totalCount': 'Total chapters',
+  'outline.filterPlaceholder': 'Filter arcs, sections, chapters…',
+  'outline.filterNoMatch': 'No matching outline nodes',
   'outline.addChild': 'Add child',
   'outline.addAfter': 'Add sibling',
   'outline.addVolume': 'Add volume',
@@ -3252,6 +3430,13 @@ export const en: Record<StudioPanelKey, string> = {
   'tools.import.workspace.select': 'Select an import operation to inspect it',
   'tools.import.workspace.chapters': 'chapters',
   'tools.import.workspace.structure': 'Chapter boundaries and titles',
+  'tools.import.workspace.filterChapters': 'Filter chapters by title or id…',
+  'tools.import.workspace.pageInfo': 'Ch. {start}–{end} of {total}',
+  'tools.import.workspace.prevPage': 'Previous',
+  'tools.import.workspace.nextPage': 'Next',
+  'tools.import.workspace.editProse': 'Edit prose',
+  'tools.import.workspace.hideProse': 'Hide prose',
+  'tools.import.workspace.fileReady': 'Loaded {name} ({size} · ~{chars} chars)',
   'tools.import.workspace.chapterId': 'Chapter ID',
   'tools.import.workspace.chapterTitle': 'Chapter title',
   'tools.import.workspace.chapterContent': 'Chapter content',
@@ -3617,6 +3802,11 @@ export const en: Record<StudioPanelKey, string> = {
   'graph.truth.currentState': 'Current state',
   'graph.truth.ledger': 'Resource ledger',
   'graph.truth.relationships': 'Relationship matrix',
+  'graph.truth.latestFirst': 'Latest chapters first',
+  'graph.truth.originalOrder': 'Original order',
+  'graph.truth.expand': 'Expand full',
+  'graph.truth.collapse': 'Compact height',
+  'graph.truth.chars': '~{count} chars',
   'graph.workflows': 'Workflows',
   'graph.workflow.currentStage': 'Current stage',
   'graph.workflow.executionHint': 'These are execution steps. A completed review step does not mean delivery passed; see delivery acceptance for that decision.',
@@ -3938,6 +4128,8 @@ export const en: Record<StudioPanelKey, string> = {
   'search.indexed': 'indexed',
   'search.timeout': 'The search request timed out. Make sure Studio is running, then retry.',
   'search.scope.all': 'All',
+  'search.limitLabel': 'Max results',
+  'search.limitOption': 'Top {count}',
   'search.scope.outline': 'Outline',
   'search.scope.core': 'Story core',
   'search.scope.characters': 'Characters',

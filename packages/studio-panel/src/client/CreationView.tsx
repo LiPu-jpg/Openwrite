@@ -146,6 +146,10 @@ interface ContextManifest {
   actualUsageReported: boolean
   sessionBudgetAvailable: boolean
   sessionBudgetReason: string
+  compressionLevel: number | null
+  compressionApplied: boolean
+  compressionUsageRatio: number | null
+  compressionActions: string[]
   retrievalStatus: string
   retrievalReason: string
   retrievalIndexStatus: string
@@ -397,10 +401,20 @@ function parseContextPayload(value: unknown): ContextPayload {
   const manifest = record(root['manifest'])
   const budget = record(manifest['request_budget'])
   const sessionBudget = record(manifest['session_budget'])
+  const packetComp = record(manifest['compression'])
+  const genComp = record(manifest['generation_budget'])
+  const activeComp = Object.keys(genComp).length > 0 && (genComp['applied'] === true || Object.keys(packetComp).length === 0)
+    ? genComp
+    : packetComp
   const usage = record(budget['actual_usage'])
   const freshness = record(manifest['freshness'])
   const previous = record(manifest['previous_freshness'])
   const retrieval = record(manifest['retrieval'] ?? root['semantic_retrieval'])
+  const compLevel = numberOrNull(activeComp['level'] ?? packetComp['level'])
+  const compUsageRatio = numberOrNull(activeComp['usage_ratio'] ?? packetComp['usage_ratio'])
+  const compActions = Array.isArray(genComp['actions'])
+    ? genComp['actions'].filter((item): item is string => typeof item === 'string' && item !== '')
+    : []
   return {
     markdown: String(root['markdown'] ?? ''),
     manifest: {
@@ -416,6 +430,10 @@ function parseContextPayload(value: unknown): ContextPayload {
       actualUsageReported: usage['reported'] === true,
       sessionBudgetAvailable: sessionBudget['available'] === true,
       sessionBudgetReason: String(sessionBudget['reason'] ?? ''),
+      compressionLevel: compLevel,
+      compressionApplied: packetComp['applied'] === true || genComp['applied'] === true,
+      compressionUsageRatio: compUsageRatio,
+      compressionActions: compActions,
       retrievalStatus: String(retrieval['status'] ?? 'unavailable'),
       retrievalReason: String(retrieval['reason'] ?? ''),
       retrievalIndexStatus: String(record(retrieval['index'])['status'] ?? 'unavailable'),
@@ -468,6 +486,12 @@ function splitContextSections(markdown: string, fallbackTitle: string): ContextS
   return sections.length > 0 ? sections : [{ title: fallbackTitle, markdown }]
 }
 
+function localizeContextEnum(value: string, t: CreationViewProps['t']): string {
+  const key = `creation.context.enum.${value}` as Parameters<CreationViewProps['t']>[0]
+  const translated = t(key)
+  return translated === key ? value : translated
+}
+
 function ContextDocument({ context, fallbackTitle, t, onOpenSource }: {
   context: ContextPayload
   fallbackTitle: string
@@ -499,12 +523,31 @@ function ContextDocument({ context, fallbackTitle, t, onOpenSource }: {
         <article>
           <strong>{t('creation.context.sessionBudget')}</strong>
           <span>{manifest.sessionBudgetAvailable ? t('creation.context.reported') : t('creation.context.unavailable')}</span>
-          <small>{manifest.sessionBudgetReason || t('creation.context.sessionSeparate')}</small>
+          <small>{manifest.sessionBudgetReason ? localizeContextEnum(manifest.sessionBudgetReason, t) : t('creation.context.sessionSeparate')}</small>
         </article>
       </div>
+      {manifest.compressionLevel !== null && (
+        <div className={css.contextCompression} data-applied={manifest.compressionApplied}>
+          <div>
+            <strong>{t('creation.context.compression')}</strong>
+            <small>
+              {manifest.compressionApplied
+                ? (manifest.compressionActions.length > 0
+                  ? manifest.compressionActions.join(' · ')
+                  : t('creation.context.compressionApplied'))
+                : t('creation.context.compressionNone')}
+            </small>
+          </div>
+          <span>
+            {t('creation.context.compressionTier')
+              .replace('{level}', String(manifest.compressionLevel))
+              .replace('{ratio}', String(Math.round((manifest.compressionUsageRatio ?? 0) * 100)))}
+          </span>
+        </div>
+      )}
       <div className={css.contextRetrieval} data-status={manifest.retrievalStatus}>
-        <div><strong>{t('creation.context.retrieval')}</strong><small>{manifest.retrievalReason}</small></div>
-        <span>{manifest.retrievalStatus} · {manifest.retrievalIndexStatus} · {String(manifest.retrievalResults)}</span>
+        <div><strong>{t('creation.context.retrieval')}</strong><small>{localizeContextEnum(manifest.retrievalReason, t)}</small></div>
+        <span>{localizeContextEnum(manifest.retrievalStatus, t)} · {localizeContextEnum(manifest.retrievalIndexStatus, t)} · {String(manifest.retrievalResults)}</span>
       </div>
       {manifest.retrievalSources.length > 0 && <div className={css.contextSources}>
         {manifest.retrievalSources.map(source => <button key={`${source.path}:${String(source.line)}`} type="button"
@@ -515,13 +558,13 @@ function ContextDocument({ context, fallbackTitle, t, onOpenSource }: {
       <h3>{t('creation.context.sources')}</h3>
       {manifest.items.map(item => <article key={`${item.section}:${item.revision}`} className={css.contextItem} data-status={item.status}>
         <header>
-          <strong>{item.section}</strong>
-          <span>{item.status}</span>
+          <strong>{localizeContextEnum(item.section, t)}</strong>
+          <span>{localizeContextEnum(item.status, t)}</span>
           {item.protected && <b>{t('creation.context.protected')}</b>}
           <small>{String(item.estimatedTokens)} tokens</small>
         </header>
         <p>{item.snippet || t('creation.context.noSnippet')}</p>
-        <small>{t('creation.context.reason')}: {item.selectionReason}{item.compressionReason ? ` · ${item.compressionReason}` : ''}</small>
+        <small>{t('creation.context.reason')}: {localizeContextEnum(item.selectionReason, t)}{item.compressionReason ? ` · ${localizeContextEnum(item.compressionReason, t)}` : ''}</small>
         <div className={css.contextSources}>{item.sources.map(source => source.path.endsWith('/')
           ? <code key={source.path} data-missing={!source.exists}>{source.path} · {source.revision}</code>
           : <button key={source.path} type="button" data-missing={!source.exists}
@@ -1967,8 +2010,17 @@ export function CreationView(props: CreationViewProps) {
 
   const chapterListRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const activeButton = chapterListRef.current?.querySelector<HTMLElement>('[data-active="true"]')
-    activeButton?.scrollIntoView?.({ block: 'nearest' })
+    const container = chapterListRef.current
+    const activeButton = container?.querySelector<HTMLElement>('[data-active="true"]')
+    if (!container || !activeButton) return
+    // Scroll ONLY the chapter list container itself — calling scrollIntoView()
+    // scrolls DSH's outer host viewport and pushes the editor header off-screen.
+    const itemTop = activeButton.offsetTop
+    const itemBottom = itemTop + activeButton.offsetHeight
+    const viewTop = container.scrollTop
+    const viewBottom = viewTop + container.clientHeight
+    if (itemTop < viewTop) container.scrollTop = Math.max(0, itemTop - 8)
+    else if (itemBottom > viewBottom) container.scrollTop = Math.max(0, itemBottom - container.clientHeight + 8)
   }, [activeChapterIndex, visibleChapters.length])
 
   const versionReason = (reason: string) => {
@@ -2003,6 +2055,13 @@ export function CreationView(props: CreationViewProps) {
       <aside className={css.chapterRail} data-mobile-open={leftOpen}>
         <div className={css.paneHeading}>
           <BookOpen size={15} />{t('creation.chapters')}
+          {orderedChapters.length > 0 && (
+            <span className={css.chapterRailCount}>
+              {chapterQuery.trim() !== ''
+                ? `${String(visibleChapters.length)} / ${String(orderedChapters.length)}`
+                : String(orderedChapters.length)}
+            </span>
+          )}
           <button type="button" className={`${css.drawerClose} ${css.chapterDrawerClose}`}
             title={t('creation.closePanel')} aria-label={t('creation.closePanel')} onClick={() => setLeftOpen(false)}>
             <X size={15} />

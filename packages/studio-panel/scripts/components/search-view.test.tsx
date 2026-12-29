@@ -325,6 +325,11 @@ describe('SearchView revision-bound preview', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(350) })
     expect(fetchStudioApi.mock.calls.filter(([url]) => String(url).startsWith('/search')).length).toBe(2)
 
+    // Switching result limit to 50 passes limit=50 to /search.
+    fireEvent.change(screen.getByLabelText('search.limitLabel'), { target: { value: '50' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(350) })
+    expect(fetchStudioApi.mock.calls.some(([url]) => String(url).includes('limit=50'))).toBe(true)
+
     // Open preview -> click "Open in Creation" queues reveal target with exact line.
     fireEvent.click(screen.getByText('第1章 长夜渡口').closest('button')!)
     await act(async () => { await Promise.resolve() })

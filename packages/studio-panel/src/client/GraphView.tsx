@@ -294,6 +294,14 @@ function relationKind(kind: string): RelationKind {
   return (REL_KIND_ORDER as readonly string[]).includes(kind) ? kind as RelationKind : 'other'
 }
 
+/** Reverse `### ch_XXX` incremental blocks inside a truth document so recent chapters read first. */
+function reverseTruthChapters(markdown: string): string {
+  const sections = markdown.split(/(?=^###\s+)/m)
+  if (sections.length <= 2) return markdown
+  const prefix = sections[0]?.startsWith('### ') ? '' : (sections.shift() ?? '')
+  return `${prefix}${[...sections].reverse().join('\n\n')}`.trim()
+}
+
 function relationNodeColor(kind: string): string {
   if (kind === 'character') return 'business'
   if (kind === 'faction') return 'warn'
@@ -528,6 +536,8 @@ export function GraphView({ fetchStudioApi, postStudioApi, t }: GraphViewProps) 
   const [payload, setPayload] = useState<ContinuityPayload | null>(null)
   const [error, setError] = useState('')
   const [segment, setSegment] = useState<Segment>('foreshadowing')
+  const [truthLatestFirst, setTruthLatestFirst] = useState(false)
+  const [truthExpanded, setTruthExpanded] = useState<ReadonlySet<string>>(new Set())
   // Show the complete graph by default, matching the knowledge-map view. The
   // kind chips remain available for narrowing a dense novel workspace.
   const [kindFilter, setKindFilter] = useState<ReadonlySet<RelationKind>>(
@@ -786,18 +796,44 @@ export function GraphView({ fetchStudioApi, postStudioApi, t }: GraphViewProps) 
             ? <div className={css.notice}>{t('graph.empty.truth')}</div>
             : (
               <div className={css.detail}>
+                <div className={css.truthToolbar}>
+                  <button type="button" className={css.chip} data-active={truthLatestFirst}
+                    onClick={() => setTruthLatestFirst(value => !value)}>
+                    {truthLatestFirst ? t('graph.truth.latestFirst') : t('graph.truth.originalOrder')}
+                  </button>
+                </div>
                 {([
                   ['graph.truth.currentState', payload.truth.currentState],
                   ['graph.truth.ledger', payload.truth.ledger],
                   ['graph.truth.relationships', payload.truth.relationships],
-                ] as const).map(([key, document_]) => (
-                  <section key={key} className={css.truthSection}>
-                    <div className={css.detailHeading}>{t(key)}</div>
-                    {document_ === ''
-                      ? <div className={css.detailNotice}>{t('graph.empty.truthDoc')}</div>
-                      : <div className={css.detailBody}><MarkdownText text={document_} /></div>}
-                  </section>
-                ))}
+                ] as const).map(([key, document_]) => {
+                  const isLong = document_.length > 1800
+                  const expanded = truthExpanded.has(key)
+                  const renderedDoc = truthLatestFirst ? reverseTruthChapters(document_) : document_
+                  return (
+                    <section key={key} className={css.truthSection}>
+                      <div className={css.truthSectionHeader}>
+                        <div className={css.detailHeading}>{t(key)}</div>
+                        <div className={css.truthSectionMeta}>
+                          {document_ !== '' && <span>{t('graph.truth.chars').replace('{count}', document_.length.toLocaleString())}</span>}
+                          {isLong && (
+                            <button type="button" className={css.actionButton} onClick={() => setTruthExpanded(previous => {
+                              const next = new Set(previous)
+                              if (next.has(key)) next.delete(key)
+                              else next.add(key)
+                              return next
+                            })}>
+                              {expanded ? t('graph.truth.collapse') : t('graph.truth.expand')}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {document_ === ''
+                        ? <div className={css.detailNotice}>{t('graph.empty.truthDoc')}</div>
+                        : <div className={`${css.detailBody}${isLong && !expanded ? ` ${css.truthBodyCompact}` : ''}`}><MarkdownText text={renderedDoc} /></div>}
+                    </section>
+                  )
+                })}
               </div>
             )
         )}

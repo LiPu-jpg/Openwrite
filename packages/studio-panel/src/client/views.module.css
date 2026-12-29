@@ -1263,6 +1263,13 @@
   line-height: 1.6;
 }
 
+.truthToolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
 .truthSection {
   margin-bottom: 16px;
   padding: 16px 20px;
@@ -1271,11 +1278,34 @@
   background: var(--dsw-alias-bg-base);
 }
 
+.truthSectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.truthSectionMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .truthSection .detailHeading {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
+}
+
+.truthBodyCompact {
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 6px;
 }
 
 .truthSection .detailBody {

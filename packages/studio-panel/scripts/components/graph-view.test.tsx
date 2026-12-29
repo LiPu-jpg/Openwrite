@@ -223,4 +223,21 @@ describe('GraphView related people', () => {
     expect(view.container.textContent).toContain('主线')
     expect(view.container.textContent).toContain('支线')
   })
+
+  it('bounds long truth documents and supports toggling latest-chapters-first order', async () => {
+    const api = makeApi()
+    const longState = '## 后续章节状态增量\n\n### ch_001\n早期初到淮北。' + '\n\n' + '细节补充。'.repeat(450) + '\n\n### ch_220\n最新永和九年北伐前夕。'
+    api.fetchStudioApi.mockImplementation(async () => ({
+      ...CONTINUITY,
+      truth: { current_state: longState, ledger: '', relationships: '' },
+    }))
+    const view = renderView(api)
+    fireEvent.click(await screen.findByRole('button', { name: 'graph.truth' }))
+    expect(await screen.findByRole('button', { name: 'graph.truth.expand' })).toBeTruthy()
+    const toggle = screen.getByRole('button', { name: 'graph.truth.originalOrder' })
+    fireEvent.click(toggle)
+    expect(screen.getByRole('button', { name: 'graph.truth.latestFirst' })).toBeTruthy()
+    const text = view.container.textContent ?? ''
+    expect(text.indexOf('ch_220')).toBeLessThan(text.indexOf('ch_001'))
+  })
 })

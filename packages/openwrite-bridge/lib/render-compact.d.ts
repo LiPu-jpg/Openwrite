@@ -59,4 +59,67 @@ export declare function renderContinuityCompact(value: unknown): TextBlock;
  * model receive every review verdict, score, coverage, and issue cleanly inline.
  */
 export declare function renderReviewCompact(value: unknown): TextBlock;
+/**
+ * `novel_doc`: Strip redundant `workspace` mirror on `create`, and bound huge
+ * document bodies (`src/outline.md` at 200+ chapters, giant chapters, or
+ * rolling continuity logs under `data/world/`) to <= 28 KB UTF-8 while always
+ * preserving `path`, `version`, `revision`, `document_id`, and `writing_units`.
+ */
+export declare function renderDocCompact(value: unknown): TextBlock;
+/**
+ * `novel_reading_packet`: A multi-chapter packet (e.g. 10–20 chapters) easily
+ * reaches 200–400 KB on long novels. Preserve every document's identity,
+ * revision, status, and navigation pointers; give the anchor chapter generous
+ * prose budget and split remaining budget across neighbors (tail for preceding,
+ * head for following).
+ */
+export declare function renderReadingPacketCompact(value: unknown): TextBlock;
+/**
+ * `novel_manuscript_acceptance`: At 200+ chapters the per-chapter acceptance
+ * table exceeds 100 KB. Keep summary counts, missing/stale/conflict lists, and
+ * compact chapter rows (prioritizing non-current/stale rows + most recent 30).
+ */
+export declare function renderManuscriptAcceptanceCompact(value: unknown): TextBlock;
+/**
+ * `novel_manuscript_import_action`: Importing 200+ chapters attaches full
+ * chapter prose inside `preview.chapters` (1–3 MB!). Strip prose bodies down
+ * to concise excerpts while keeping `operation`, `preview.revision`, counts,
+ * stage statuses, and windowed chapter headers so confirm/run stays inline.
+ */
+export declare function renderManuscriptImportCompact(value: unknown): TextBlock;
+/**
+ * `novel_search`: Keep every hit's path/line/revision/score/retrieval metadata
+ * intact even at `limit=50`, bounding verbose `excerpt`/`snippet` blocks.
+ */
+export declare function renderSearchCompact(value: unknown): TextBlock;
+/**
+ * `novel_task`: Compact both `list` (up to 100 tasks) and `get` (completed
+ * write/review/import/benchmark tasks with huge nested payloads).
+ */
+export declare function renderTaskCompact(value: unknown): TextBlock;
+/**
+ * `novel_model_benchmark`: Keep scoreboard, rankings, gate verdicts, timings,
+ * and comparison summary intact while clipping raw multi-thousand-word
+ * candidate drafts and verbose per-criterion traces.
+ */
+export declare function renderBenchmarkCompact(value: unknown): TextBlock;
+/**
+ * `novel_assets`: Strip redundant `workspace` mirror and compact large asset
+ * inventories (50–200 characters/worlds) while keeping id/name/kind/tier/summary.
+ */
+export declare function renderAssetsCompact(value: unknown): TextBlock;
+/**
+ * `novel_scene_migration`, `novel_chapter_scenes`, `novel_scene`: Strip
+ * redundant `workspace` and window 200+ chapter migration previews cleanly.
+ */
+export declare function renderSceneCompact(value: unknown): TextBlock;
+/**
+ * Universal spill-proof fallback renderer for all remaining `novel_*` tools.
+ * 1. Strips redundant `workspace` / `continuity` mirror blobs on mutations.
+ * 2. Returns pretty-printed JSON untouched whenever <= 28 KB UTF-8.
+ * 3. Progressively bounds oversized string leaves and large arrays so NO tool
+ *    out of all 56 can ever overflow DSH 0.4.0's inline spill threshold even
+ *    on 1M–2M word novels.
+ */
+export declare function renderBoundedJson(value: unknown, budget?: number): TextBlock;
 export {};

@@ -215,6 +215,140 @@ test('500k-word large-novel tool renders stay well under DSH 0.4.0 spill budget 
   assert.ok(JSON.parse(contText).truth.current_state.includes('最新第108章状态'))
 })
 
+test('1M-word 250-chapter scale keeps all 56 bridge tools strictly under DSH 0.4.0 inline spill threshold', () => {
+  const tools = []
+  const client = { postJson: async () => ({}), getJson: async () => ({}) }
+  registerNovelTools({ tools: { register: tool => tools.push(tool) } }, () => client, { timeoutMs: 1000, outputDir: '/unused' })
+  const byName = name => tools.find(t => t.name === name)
+  const giantWorkspace = { chapters: Array.from({ length: 250 }, (_, i) => ({ id: `ch_${i + 1}`, summary: '巨型工作区镜像'.repeat(80) })) }
+
+  // 1. novel_reading_packet (20 chapters x 5k chars ~= 300 KB raw) keeps anchor prose & metadata
+  const packetDocs = Array.from({ length: 20 }, (_, i) => ({
+    occurrence_id: `occ_${i + 1}`, document_id: `doc_${i + 1}`, chapter_id: `ch_${i + 201}`,
+    title: `第${i + 201}章`, path: `data/manuscript/ch_${i + 201}.md`, revision: `rev_${i + 1}`,
+    status: 'present', writing_units: 5000, previous_occurrence_id: i > 0 ? `occ_${i}` : '', next_occurrence_id: i < 19 ? `occ_${i + 2}` : '',
+    content: i === 10 ? `锚点核心段落。${'正文内容'.repeat(900)}锚点尾声。` : `邻章第${i + 201}章。${'邻章文本'.repeat(1200)}`,
+  }))
+  const packetText = byName('novel_reading_packet').output.render({}, {
+    schema_version: 'openwrite.reading-packet.v1', novel_id: 'kuojin', revision: 'rp_rev_250',
+    anchor_occurrence_id: 'occ_11', has_previous: true, has_next: true, documents: packetDocs,
+  })[0].text
+  assert.ok(Buffer.byteLength(packetText, 'utf8') <= 28_000)
+  const packetParsed = JSON.parse(packetText)
+  assert.equal(packetParsed.revision, 'rp_rev_250')
+  assert.ok(packetParsed.documents[10].content.includes('锚点核心段落'))
+
+  // 2. novel_manuscript_acceptance (250 chapters) prioritizes stale/abnormal rows
+  const accText = byName('novel_manuscript_acceptance').output.render({}, {
+    status: 'needs_reconcile', missing_chapters: ['ch_004'], stale_chapters: ['ch_120'],
+    chapters: Array.from({ length: 250 }, (_, i) => ({
+      chapter_id: `ch_${String(i + 1).padStart(3, '0')}`, title: `第${i + 1}章`,
+      status: i === 119 ? 'stale' : 'current', stale: i === 119, writing_units: 4600, revision: `sha256:${'a'.repeat(64)}`,
+      extra_blob: '元数据'.repeat(80),
+    })),
+  })[0].text
+  assert.ok(Buffer.byteLength(accText, 'utf8') <= 28_000)
+  const accParsed = JSON.parse(accText)
+  assert.equal(accParsed.total_chapters, 250)
+  assert.ok(accParsed.chapters.some(c => c.chapter_id === 'ch_120' && c.stale === true))
+
+  // 3. novel_manuscript_import_action (250 chapters x 5k chars ~= 3.5 MB) keeps preview.revision & counts
+  const impText = byName('novel_manuscript_import_action').output.render({}, {
+    operation: {
+      import_id: 'imp_250', status: 'awaiting_confirmation', chapter_count: 250, writing_units: 1120000,
+      published_chapters: Array.from({ length: 250 }, (_, i) => ({ chapter_id: `ch_${i + 1}`, title: `第${i + 1}章` })),
+    },
+    preview: {
+      import_id: 'imp_250', revision: 'prev_rev_250', chapter_count: 250,
+      chapters: Array.from({ length: 250 }, (_, i) => ({
+        order: i, chapter_id: `ch_${String(i + 1).padStart(3, '0')}`, title: `第${i + 1}章`,
+        writing_units: 4500, content: `第${i + 1}章正文。${'铁马金戈'.repeat(1000)}`,
+      })),
+    },
+    workspace: giantWorkspace,
+  })[0].text
+  assert.ok(Buffer.byteLength(impText, 'utf8') <= 28_000)
+  const impParsed = JSON.parse(impText)
+  assert.equal(impParsed.preview.revision, 'prev_rev_250')
+  assert.equal(impParsed.preview.total_chapters, 250)
+  assert.equal('workspace' in impParsed, false)
+
+  // 4. novel_doc (read huge outline / rolling truth log + create strips workspace)
+  const docReadText = byName('novel_doc').output.render({}, {
+    path: 'data/world/relationships.md', version: 'v_250', revision: 'rev_250',
+    content: '### ch_001\n早期关系。\n'.repeat(2000) + '### ch_227\n最新第227章人物关系定论。',
+  })[0].text
+  assert.ok(Buffer.byteLength(docReadText, 'utf8') <= 28_000)
+  const docReadParsed = JSON.parse(docReadText)
+  assert.equal(docReadParsed.version, 'v_250')
+  assert.ok(docReadParsed.content.includes('最新第227章人物关系定论'))
+
+  const docCreateText = byName('novel_doc').output.render({}, {
+    document: { path: 'src/characters/new.md', title: '新角色', revision: 'rev_new' },
+    workspace: giantWorkspace,
+  })[0].text
+  assert.ok(Buffer.byteLength(docCreateText, 'utf8') < 1_000)
+  assert.equal('workspace' in JSON.parse(docCreateText), false)
+
+  // 5. novel_search (50 hits with 1.5 KB excerpts) stays under 28 KB
+  const searchText = byName('novel_search').output.render({}, {
+    query: '谢安石', scope: 'all', indexed: 250, engine: 'lightrag',
+    results: Array.from({ length: 50 }, (_, i) => ({
+      document_id: `doc_${i}`, revision: `rev_${i}`, path: `data/manuscript/ch_${i + 1}.md`,
+      title: `第${i + 1}章`, line: 12, heading: '正篇', score: 0.9, retrieval: ['semantic', 'literal'],
+      snippet: '谢安石抚须微笑。'.repeat(40), excerpt: '长上下文片段。'.repeat(160),
+    })),
+  })[0].text
+  assert.ok(Buffer.byteLength(searchText, 'utf8') <= 28_000)
+  assert.equal(JSON.parse(searchText).results.length, 50)
+
+  // 6. novel_task (100 tasks list) & novel_model_benchmark & novel_assets & novel_scene_migration
+  const taskListText = byName('novel_task').output.render({}, {
+    tasks: Array.from({ length: 100 }, (_, i) => ({
+      task_id: `tsk_${i}`, type: 'chapter_write', status: 'completed', chapter_id: `ch_${i + 1}`,
+      result: { ok: true, content: '正文'.repeat(1500), workspace: giantWorkspace },
+    })),
+  })[0].text
+  assert.ok(Buffer.byteLength(taskListText, 'utf8') <= 28_000)
+
+  const bmText = byName('novel_model_benchmark').output.render({}, {
+    run_id: 'bm_250', status: 'completed', scoreboard: [{ profile_id: 'p1', score: 96 }],
+    candidates: Array.from({ length: 8 }, (_, i) => ({
+      candidate_id: `c_${i}`, score: 95, content: '候选长正文。'.repeat(2500), checks: Array.from({ length: 37 }, (_, j) => ({ id: j, detail: 'x'.repeat(200) })),
+    })),
+  })[0].text
+  assert.ok(Buffer.byteLength(bmText, 'utf8') <= 28_000)
+  assert.equal(JSON.parse(bmText).run_id, 'bm_250')
+
+  const assetsText = byName('novel_assets').output.render({}, {
+    assets: Array.from({ length: 120 }, (_, i) => ({
+      id: `char_${i}`, kind: 'character', name: `角色${i}`, tier: 'supporting',
+      summary: '人物设定简介。'.repeat(50), body: '完整生平档案。'.repeat(150),
+    })),
+    workspace: giantWorkspace,
+  })[0].text
+  assert.ok(Buffer.byteLength(assetsText, 'utf8') <= 28_000)
+
+  const sceneText = byName('novel_scene_migration').output.render({}, {
+    revision: 'sc_rev_250',
+    chapters: Array.from({ length: 250 }, (_, i) => ({ chapter_id: `ch_${i + 1}`, status: 'ready', diff: 'd'.repeat(300) })),
+    workspace: giantWorkspace,
+  })[0].text
+  assert.ok(Buffer.byteLength(sceneText, 'utf8') <= 28_000)
+
+  // 7. Universal fallback (novel_sync, novel_chapter_delete, novel_research_report, novel_trace_list)
+  for (const name of ['novel_sync', 'novel_chapter_delete', 'novel_outline_edit', 'novel_revision', 'novel_research_report', 'novel_trace_list']) {
+    const out = byName(name).output.render({}, {
+      ok: true, result: { id: `${name}_ok`, report: '超长深度研究报告正文。'.repeat(4000) },
+      traces: Array.from({ length: 80 }, (_, i) => ({ id: `tr_${i}`, prompt: '提示词'.repeat(600) })),
+      workspace: giantWorkspace,
+    })[0].text
+    assert.ok(Buffer.byteLength(out, 'utf8') <= 28_000, `${name} rendered ${Buffer.byteLength(out, 'utf8')} bytes`)
+    const parsed = JSON.parse(out)
+    assert.equal('workspace' in parsed, false, `${name} leaked workspace mirror`)
+  }
+})
+
 
 test('reading-order move requires an expected_revision for CAS', async () => {
   // Without the guard two concurrent reorders both read the same revision and

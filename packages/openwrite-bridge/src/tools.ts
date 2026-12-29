@@ -26,14 +26,24 @@ import { StudioError } from './client.js'
 import { materializeChapterDelivery } from './dog-delivery.js'
 import { materializeCompletedDogTaskReview, materializeDogReview, reviewChapterId } from './dog-review.js'
 import {
+  renderAssetsCompact,
+  renderBenchmarkCompact,
+  renderBoundedJson,
   renderContextPreviewCompact,
   renderContinuityCompact,
+  renderDocCompact,
   renderForeshadowingCompact,
+  renderManuscriptAcceptanceCompact,
+  renderManuscriptImportCompact,
   renderOutlineAuditCompact,
   renderOutlineCompact,
   renderReadingOrderCompact,
+  renderReadingPacketCompact,
   renderReviewCompact,
+  renderSceneCompact,
+  renderSearchCompact,
   renderStatusCompact,
+  renderTaskCompact,
 } from './render-compact.js'
 
 /** Plugin-level config the tools need beyond the HTTP client. */
@@ -44,9 +54,9 @@ export interface NovelToolsOptions {
   outputDir: string
 }
 
-/** Render an arbitrary JSON payload as pretty-printed model-facing text. */
+/** Render an arbitrary JSON payload safely within DSH's inline spill budget. */
 function renderJson(value: unknown): [{ type: 'text'; text: string }] {
-  return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
+  return renderBoundedJson(value)
 }
 
 /** The schema for tools whose canonical value is an opaque Studio JSON payload. */
@@ -471,7 +481,7 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
       'Inspect the canonical manuscript acceptance ledger: current and accepted content revisions, drift, ' +
       'recoverable operations, derived-result impacts, and chapters that require author review.',
     parameters: {},
-    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderManuscriptAcceptanceCompact(value) },
     timeoutMs,
     isConcurrencySafe: () => true,
     async execute(_args, exec) {
@@ -580,7 +590,7 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
       before: { type: 'integer', description: 'Number of preceding chapters (0-20, default 1).' },
       after: { type: 'integer', description: 'Number of following chapters (0-20, default 1).' },
     },
-    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderReadingPacketCompact(value) },
     timeoutMs,
     isConcurrencySafe: () => true,
     async execute(args, exec) {
@@ -635,7 +645,7 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
       expected_source_revision: { type: 'string', description: 'Fresh source chapter revision.' },
       expected_target_revision: { type: 'string', description: 'Fresh target chapter revision.' },
     },
-    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderSceneCompact(value) },
     timeoutMs,
     isConcurrencySafe: args => ['structure'].includes(args.action),
     async execute(args, exec) {
@@ -688,7 +698,7 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
     parameters: {
       chapter_id: { type: 'string', required: true, description: 'Chapter id (ch_<digits>).' },
     },
-    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderSceneCompact(value) },
     timeoutMs,
     isConcurrencySafe: () => true,
     async execute(args, exec) {
@@ -711,7 +721,7 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
       migration_id: { type: 'string', description: 'Migration id returned by novel_scene_migration(action="apply").' },
       expected_revision: { type: 'string', description: 'Fresh scene-structure revision used for CAS.' },
     },
-    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderSceneCompact(value) },
     timeoutMs,
     isConcurrencySafe: args => ['preview'].includes(args.action),
     async execute(args, exec) {
@@ -763,7 +773,7 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
       raw_text: { type: 'string', description: 'Full replacement document text, validated by the server.' },
       related_mode: { type: 'string', enum: ['merge', 'replace'], description: 'Preserve and merge existing related entries by default; replace explicitly clears or replaces relations.' },
     },
-    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderAssetsCompact(value) },
     timeoutMs,
     isConcurrencySafe: args => ['list', 'read'].includes(args.action),
     async execute(args, exec) {
@@ -819,7 +829,7 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
       scope: { type: 'string', description: 'Search scope, e.g. "all" (default), "chapters", "outline", "assets".' },
       limit: { type: 'integer', description: 'Maximum number of results (server default 20).' },
     },
-    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderSearchCompact(value) },
     timeoutMs,
     isConcurrencySafe: () => true,
     async execute(args, exec) {
@@ -849,7 +859,7 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
       name: { type: 'string', description: 'Document name.' },
       description: { type: 'string', description: 'Short description of the document.' },
     },
-    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderDocCompact(value) },
     timeoutMs,
     isConcurrencySafe: args => ['read'].includes(args.action),
     async execute(args, exec) {
@@ -1464,7 +1474,7 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
       limit: { type: 'integer', description: 'Maximum number of tasks (server default 100).' },
       wait_seconds: { type: 'number', description: 'Wait up to 30 seconds for actual cancellation; running model calls may finish later.' },
     },
-    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderTaskCompact(value) },
     timeoutMs,
     isConcurrencySafe: args => ['list'].includes(args.action),
     async execute(args, exec) {
@@ -1848,7 +1858,7 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
       chapters: { type: 'array', items: { type: 'json' }, description: 'Edited chapter objects: chapter_id, title, content.' },
       confirm: { type: 'boolean', description: 'Must be true for confirm or discard.' },
     },
-    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderManuscriptImportCompact(value) },
     timeoutMs,
     async execute(args, exec) {
       const client = clientFor(exec)
@@ -2635,7 +2645,7 @@ export function registerNovelTools(ctx: Context, clientFactory: (exec: ToolRunCo
       concurrency: { type: 'integer', description: 'Concurrent model jobs, 1-4.' },
       limit: { type: 'integer', description: 'List limit, default 20.' },
     },
-    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+    output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderBenchmarkCompact(value) },
     timeoutMs,
     isConcurrencySafe: args => args.action !== 'run',
     async execute(args, exec) {

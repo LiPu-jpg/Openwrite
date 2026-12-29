@@ -91,4 +91,30 @@ describe('OutlineView draft preservation', () => {
       '第7章（+3）',
     ])
   })
+
+  it('filters multi-hundred-chapter outlines in place and auto-expands matching branches', async () => {
+    const bigOutline = {
+      revision: 'outline-big',
+      roots: [{
+        id: 'arc_001', kind: 'act', label: '篇', title: '第一篇：江淮风云', summary: '', status: 'drafted',
+        editable: true, descendant_count: 120,
+        children: [{
+          id: 'sec_001', kind: 'section', label: '节', title: '第一节', summary: '', status: 'drafted', editable: true, descendant_count: 1,
+          children: [{ id: 'ch_001', kind: 'chapter', label: '章', title: '第1章：淮水渡船', summary: '流民南渡', status: 'drafted', children: [], editable: true, descendant_count: 0 }],
+        }, {
+          id: 'sec_002', kind: 'section', label: '节', title: '第二节', summary: '', status: 'drafted', editable: true, descendant_count: 1,
+          children: [{ id: 'ch_120', kind: 'chapter', label: '章', title: '第120章：北岸密约', summary: '谢安石作保', status: 'drafted', children: [], editable: true, descendant_count: 0 }],
+        }],
+      }],
+      counts: { chapters: 2, planned: 0, drafted: 2 }, drafted_chapters: 2, recommendation: '',
+    }
+    const fetchStudioApi = vi.fn(async (path: string) => (path === '/outline' ? bigOutline : { data: {} }))
+    const postStudioApi = vi.fn(async () => ({ ok: true, data: {} }))
+    render(<OutlineView {...({ fetchStudioApi, postStudioApi, t: (key: string) => key } as never)} />)
+    await screen.findByDisplayValue('第120章：北岸密约')
+    const filter = screen.getByLabelText('outline.filterPlaceholder')
+    fireEvent.change(filter, { target: { value: '淮水渡船' } })
+    expect(await screen.findByDisplayValue('第1章：淮水渡船')).toBeTruthy()
+    expect(screen.queryByDisplayValue('第120章：北岸密约')).toBeNull()
+  })
 })

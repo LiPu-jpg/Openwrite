@@ -327,4 +327,44 @@ describe('project archive workspace', () => {
       expect(nextCalls).toBeGreaterThan(initialPreflightCalls)
     })
   })
+
+  it('paginates >20-chapter import previews and mounts prose textareas on demand', async () => {
+    const bigChapters = Array.from({ length: 45 }, (_, i) => ({
+      order: i,
+      chapter_id: `ch_${String(i + 1).padStart(3, '0')}`,
+      title: `第${i + 1}章 远征`,
+      content: `第${i + 1}章完整正文内容。`,
+      writing_units: 4500,
+      sha256: `sha256:${String(i + 1)}`,
+    }))
+    const bigOp = {
+      ...importOperation('awaiting_confirmation'),
+      import_id: 'imp_big_45',
+      chapter_count: 45,
+      writing_units: 202500,
+    }
+    const fetchStudioApi = vi.fn(async (path: string) => {
+      if (path === '/manuscript-imports') return { ok: true, data: { operations: [bigOp] } }
+      if (path === '/manuscript-imports/imp_big_45') {
+        return {
+          ok: true,
+          data: {
+            operation: bigOp,
+            preview: { import_id: 'imp_big_45', revision: 'sha256:big45', chapter_count: 45, writing_units: 202500, chapters: bigChapters },
+          },
+        }
+      }
+      return { ok: true, data: {} }
+    })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const view = render(<ManuscriptImportWorkspace {...(sharedProps({ fetchStudioApi, postStudioApi: vi.fn() }) as any)} />)
+    await screen.findByDisplayValue('第1章 远征')
+    // Only page 1 (20 chapters) is mounted and textareas stay collapsed until expanded
+    expect(view.container.querySelectorAll('textarea')).toHaveLength(0)
+    expect(screen.queryByDisplayValue('第25章 远征')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'tools.import.workspace.nextPage' }))
+    expect(await screen.findByDisplayValue('第25章 远征')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'tools.import.workspace.editProse' })[0]!)
+    expect(view.container.querySelectorAll('textarea')).toHaveLength(1)
+  })
 })

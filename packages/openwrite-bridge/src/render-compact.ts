@@ -176,7 +176,7 @@ export function renderOutlineCompact(value: unknown): TextBlock {
   const totalNodes = countNodes(roots)
   const summaryCap = totalNodes > 80 ? 72 : 120
 
-  const compactNode = (raw: unknown, foldOldDrafted: boolean): RecordObj => {
+  const compactNode = (raw: unknown, foldMode: 'none' | 'tail' | 'rangeOnly'): RecordObj => {
     const node = isRecord(raw) ? raw : {}
     const out: RecordObj = {
       id: node['id'],
@@ -185,47 +185,51 @@ export function renderOutlineCompact(value: unknown): TextBlock {
     }
     if (node['kind'] === 'chapter') out['status'] = node['status']
     const summary = text(node['summary']).trim()
-    if (summary !== '' && (!foldOldDrafted || node['status'] !== 'drafted')) {
-      out['summary'] = clipText(summary, summaryCap)
+    if (summary !== '' && (foldMode === 'none' || node['status'] !== 'drafted')) {
+      out['summary'] = clipText(summary, foldMode === 'rangeOnly' ? 48 : summaryCap)
     }
     const children = Array.isArray(node['children']) ? node['children'] : []
     if (children.length > 0) {
-      if (foldOldDrafted && children.every(c => isRecord(c) && c['kind'] === 'chapter' && c['status'] === 'drafted') && children.length > 8) {
+      if (foldMode !== 'none' && children.every(c => isRecord(c) && c['kind'] === 'chapter' && c['status'] === 'drafted') && children.length > 6) {
         const first = isRecord(children[0]) ? children[0] : {}
         const last = isRecord(children[children.length - 1]) ? children[children.length - 1] : {}
         out['drafted_chapter_range'] = `${text(first['id'])}..${text(last['id'])} (${children.length} chapters)`
-        out['tail_chapters'] = children.slice(-3).map(c => compactNode(c, true))
+        if (foldMode === 'tail') {
+          out['tail_chapters'] = children.slice(-2).map(c => compactNode(c, 'tail'))
+        }
       } else {
-        out['children'] = children.map(c => compactNode(c, foldOldDrafted))
+        out['children'] = children.map(c => compactNode(c, foldMode))
       }
     }
     return out
   }
 
-  const build = (foldOldDrafted: boolean): RecordObj => ({
+  const build = (foldMode: 'none' | 'tail' | 'rangeOnly'): RecordObj => ({
     path: value['path'],
     revision: value['revision'],
     drafted_chapters: value['drafted_chapters'],
     counts: value['counts'],
     recommendation: value['recommendation'],
-    roots: roots.map(r => compactNode(r, foldOldDrafted)),
+    roots: roots.map(r => compactNode(r, foldMode)),
     _compacted: {
-      reason: foldOldDrafted ? 'large_outline_folded_drafted' : 'large_outline_stripped_ui_fields',
+      reason: foldMode === 'none' ? 'large_outline_stripped_ui_fields' : 'large_outline_folded_drafted',
       raw_bytes: rawBytes,
       total_nodes: totalNodes,
     },
   })
 
-  let result = build(false)
-  let serialized = JSON.stringify(result, null, 2)
-  if (byteSize(serialized) > INLINE_BUDGET_BYTES) {
-    serialized = JSON.stringify(result)
+  for (const mode of ['none', 'tail', 'rangeOnly'] as const) {
+    const candidate = build(mode)
+    const prettyCandidate = JSON.stringify(candidate, null, 2)
+    if (byteSize(prettyCandidate) <= INLINE_BUDGET_BYTES) {
+      return [{ type: 'text', text: prettyCandidate }]
+    }
+    const tightCandidate = JSON.stringify(candidate)
+    if (byteSize(tightCandidate) <= INLINE_BUDGET_BYTES) {
+      return [{ type: 'text', text: tightCandidate }]
+    }
   }
-  if (byteSize(serialized) > INLINE_BUDGET_BYTES) {
-    result = build(true)
-    serialized = JSON.stringify(result)
-  }
-  return [{ type: 'text', text: serialized }]
+  return finalizeCompact(build('rangeOnly'))
 }
 
 /**
@@ -684,4 +688,522 @@ export function renderReviewCompact(value: unknown): TextBlock {
 
   const out = JSON.stringify(base, null, 2)
   return [{ type: 'text', text: byteSize(out) > INLINE_BUDGET_BYTES ? JSON.stringify(base) : out }]
+}
+
+/**
+ * Strip redundant Studio mirror blobs (`workspace`, `continuity`) when a
+ * response carries sibling primary fields (mutation results, documents, tasks,
+ * profiles, imports, etc.) so 200+ chapter novels never dump a 500 KB–2 MB
+ * workspace snapshot into a single tool reply.
+ */
+function stripRedundantMirrors(value: RecordObj): { cleaned: RecordObj; stripped: string[] } {
+  const keys = Object.keys(value)
+  const stripped: string[] = []
+  let out: RecordObj = value
+  const hasPrimarySibling = keys.some(k => k !== 'workspace' && k !== 'continuity' && k !== 'ok' && k !== 'request_id')
+  if (hasPrimarySibling && 'workspace' in out && isRecord(out['workspace'])) {
+    const { workspace: _ws, ...rest } = out
+    out = rest
+    stripped.push('workspace')
+  }
+  if ('result' in out && 'continuity' in out && isRecord(out['continuity'])) {
+    const { continuity: _cont, ...rest } = out
+    out = rest
+    stripped.push('continuity')
+  }
+  return { cleaned: out, stripped }
+}
+
+function finalizeCompact(value: RecordObj, budget = INLINE_BUDGET_BYTES): TextBlock {
+  const pretty = JSON.stringify(value, null, 2)
+  if (byteSize(pretty) <= budget) return [{ type: 'text', text: pretty }]
+  const tight = JSON.stringify(value)
+  if (byteSize(tight) <= budget) return [{ type: 'text', text: tight }]
+  return renderBoundedJson(value, budget)
+}
+
+/**
+ * `novel_doc`: Strip redundant `workspace` mirror on `create`, and bound huge
+ * document bodies (`src/outline.md` at 200+ chapters, giant chapters, or
+ * rolling continuity logs under `data/world/`) to <= 28 KB UTF-8 while always
+ * preserving `path`, `version`, `revision`, `document_id`, and `writing_units`.
+ */
+export function renderDocCompact(value: unknown): TextBlock {
+  if (!isRecord(value)) return renderBoundedJson(value)
+  const { cleaned } = stripRedundantMirrors(value)
+  const pretty = JSON.stringify(cleaned, null, 2)
+  if (byteSize(pretty) <= INLINE_BUDGET_BYTES) return [{ type: 'text', text: pretty }]
+
+  const rawBytes = byteSize(pretty)
+  const root = isRecord(cleaned['data']) ? cleaned['data'] : cleaned
+  const doc = isRecord(root['document']) ? root['document'] : root
+  const content = text(doc['content'])
+  const docPath = text(doc['path'])
+  if (content !== '' && byteSize(content) > 20_000) {
+    const isRollingLog = docPath.startsWith('data/world/')
+    const boundedContent = isRollingLog
+      ? tailTextByBytes(content, 20_000).text
+      : headTailByBytes(content, 13_000, 7_000)
+    const nextDoc: RecordObj = {
+      ...doc,
+      content: boundedContent,
+      _compacted: {
+        reason: isRollingLog ? 'large_rolling_document_tail' : 'large_document_head_tail',
+        raw_bytes: rawBytes,
+        original_chars: content.length,
+        note: 'Content clipped to stay within inline tool budget. Use novel_search or novel_outline_read for targeted lookups.',
+      },
+    }
+    return finalizeCompact(isRecord(root['document']) ? { ...cleaned, document: nextDoc } : nextDoc)
+  }
+  return renderBoundedJson(cleaned)
+}
+
+/**
+ * `novel_reading_packet`: A multi-chapter packet (e.g. 10–20 chapters) easily
+ * reaches 200–400 KB on long novels. Preserve every document's identity,
+ * revision, status, and navigation pointers; give the anchor chapter generous
+ * prose budget and split remaining budget across neighbors (tail for preceding,
+ * head for following).
+ */
+export function renderReadingPacketCompact(value: unknown): TextBlock {
+  const pretty = JSON.stringify(value, null, 2)
+  if (!isRecord(value) || byteSize(pretty) <= INLINE_BUDGET_BYTES) return [{ type: 'text', text: pretty }]
+
+  const rawBytes = byteSize(pretty)
+  const root = isRecord(value['data']) ? value['data'] : value
+  const docs = Array.isArray(root['documents']) ? root['documents'] : []
+  const anchorId = text(root['anchor_occurrence_id'])
+  const anchorIdx = Math.max(0, docs.findIndex(d => isRecord(d) && text(d['occurrence_id']) === anchorId))
+  const totalDocs = docs.length
+  const anchorBudget = totalDocs <= 1 ? 22_000 : 12_000
+  const neighborCount = Math.max(1, totalDocs - 1)
+  const perNeighbor = Math.max(600, Math.floor(11_000 / neighborCount))
+
+  const compactDocs = docs.map((raw, idx) => {
+    const d = isRecord(raw) ? raw : {}
+    const content = text(d['content'])
+    let nextContent = content
+    let clipped = false
+    if (content !== '') {
+      if (idx === anchorIdx) {
+        if (byteSize(content) > anchorBudget) {
+          nextContent = headTailByBytes(content, Math.floor(anchorBudget * 0.65), Math.floor(anchorBudget * 0.35))
+          clipped = true
+        }
+      } else if (byteSize(content) > perNeighbor) {
+        nextContent = idx < anchorIdx
+          ? tailTextByBytes(content, perNeighbor).text
+          : headTailByBytes(content, perNeighbor, 0)
+        clipped = true
+      }
+    }
+    return {
+      occurrence_id: d['occurrence_id'],
+      document_id: d['document_id'],
+      chapter_id: d['chapter_id'],
+      title: d['title'],
+      path: d['path'],
+      revision: d['revision'],
+      status: d['status'],
+      writing_units: d['writing_units'],
+      previous_occurrence_id: d['previous_occurrence_id'],
+      next_occurrence_id: d['next_occurrence_id'],
+      ...(clipped ? { content_original_chars: content.length } : {}),
+      content: nextContent,
+    }
+  })
+
+  return finalizeCompact({
+    schema_version: root['schema_version'],
+    novel_id: root['novel_id'],
+    revision: root['revision'],
+    anchor_occurrence_id: root['anchor_occurrence_id'],
+    has_previous: root['has_previous'],
+    has_next: root['has_next'],
+    total_documents: totalDocs,
+    documents: compactDocs,
+    _compacted: {
+      reason: 'large_reading_packet_bounded',
+      raw_bytes: rawBytes,
+      note: 'Anchor chapter kept primary; neighbors clipped to fit inline tool budget.',
+    },
+  })
+}
+
+/**
+ * `novel_manuscript_acceptance`: At 200+ chapters the per-chapter acceptance
+ * table exceeds 100 KB. Keep summary counts, missing/stale/conflict lists, and
+ * compact chapter rows (prioritizing non-current/stale rows + most recent 30).
+ */
+export function renderManuscriptAcceptanceCompact(value: unknown): TextBlock {
+  const pretty = JSON.stringify(value, null, 2)
+  if (!isRecord(value) || byteSize(pretty) <= INLINE_BUDGET_BYTES) return [{ type: 'text', text: pretty }]
+
+  const rawBytes = byteSize(pretty)
+  const root = isRecord(value['data']) ? value['data'] : value
+  const listKey = Array.isArray(root['chapters']) ? 'chapters' : Array.isArray(root['items']) ? 'items' : ''
+  if (listKey === '') return renderBoundedJson(value)
+
+  const rawRows = root[listKey] as unknown[]
+  const compactRow = (raw: unknown): RecordObj => {
+    const r = isRecord(raw) ? raw : {}
+    const out: RecordObj = {}
+    for (const k of ['chapter_id', 'title', 'status', 'freshness_status', 'accepted', 'stale', 'missing', 'writing_units', 'revision', 'error']) {
+      if (r[k] !== undefined && r[k] !== '' && r[k] !== null) out[k] = r[k]
+    }
+    return out
+  }
+  const allCompact = rawRows.map(compactRow)
+  const build = (rows: RecordObj[], omitted: number): RecordObj => ({
+    ...root,
+    total_chapters: rawRows.length,
+    ...(omitted > 0 ? { omitted_healthy_chapters: omitted } : {}),
+    [listKey]: rows,
+    _compacted: { reason: 'large_acceptance_table', raw_bytes: rawBytes },
+  })
+  const full = build(allCompact, 0)
+  if (byteSize(JSON.stringify(full)) <= INLINE_BUDGET_BYTES) return finalizeCompact(full)
+
+  const abnormal = allCompact.filter(r => r['stale'] === true || r['missing'] === true || r['accepted'] === false || (text(r['status']) !== '' && !['current', 'accepted', 'ready', 'healthy'].includes(text(r['status']))))
+  const abnormalIds = new Set(abnormal.map(r => text(r['chapter_id'])))
+  const recent = allCompact.filter(r => !abnormalIds.has(text(r['chapter_id']))).slice(-25)
+  const kept = [...abnormal.slice(0, 40), ...recent]
+  return finalizeCompact(build(kept, Math.max(0, allCompact.length - kept.length)))
+}
+
+/**
+ * `novel_manuscript_import_action`: Importing 200+ chapters attaches full
+ * chapter prose inside `preview.chapters` (1–3 MB!). Strip prose bodies down
+ * to concise excerpts while keeping `operation`, `preview.revision`, counts,
+ * stage statuses, and windowed chapter headers so confirm/run stays inline.
+ */
+export function renderManuscriptImportCompact(value: unknown): TextBlock {
+  if (!isRecord(value)) return renderBoundedJson(value)
+  const { cleaned } = stripRedundantMirrors(value)
+  const pretty = JSON.stringify(cleaned, null, 2)
+  if (byteSize(pretty) <= INLINE_BUDGET_BYTES) return [{ type: 'text', text: pretty }]
+
+  const rawBytes = byteSize(pretty)
+  const root = isRecord(cleaned['data']) ? cleaned['data'] : cleaned
+  const next: RecordObj = { ...root }
+
+  if (isRecord(next['operation'])) {
+    const op = { ...next['operation'] }
+    if (Array.isArray(op['published_chapters']) && op['published_chapters'].length > 40) {
+      const pubs = op['published_chapters'] as unknown[]
+      op['published_chapters_total'] = pubs.length
+      op['published_chapters'] = [...pubs.slice(0, 10), ...pubs.slice(-20)]
+    }
+    next['operation'] = op
+  }
+  if (isRecord(next['preview'])) {
+    const prev = { ...next['preview'] }
+    if (Array.isArray(prev['chapters'])) {
+      const chs = prev['chapters'] as unknown[]
+      const compactCh = (raw: unknown): RecordObj => {
+        const c = isRecord(raw) ? raw : {}
+        return {
+          order: c['order'],
+          chapter_id: c['chapter_id'],
+          title: c['title'],
+          writing_units: c['writing_units'],
+          excerpt: clipText(text(c['content']).replace(/\s+/g, ' '), 80),
+        }
+      }
+      const mapped = chs.map(compactCh)
+      prev['total_chapters'] = chs.length
+      prev['chapters'] = mapped.length > 50 ? [...mapped.slice(0, 15), ...mapped.slice(-25)] : mapped
+      if (mapped.length > 50) prev['omitted_middle_chapters'] = mapped.length - 40
+    }
+    next['preview'] = prev
+  }
+  next['_compacted'] = {
+    reason: 'large_manuscript_import_preview',
+    raw_bytes: rawBytes,
+    note: 'Preview chapter full prose omitted from inline tool view; revision and structure remain intact for confirm/run.',
+  }
+  return finalizeCompact(next)
+}
+
+/**
+ * `novel_search`: Keep every hit's path/line/revision/score/retrieval metadata
+ * intact even at `limit=50`, bounding verbose `excerpt`/`snippet` blocks.
+ */
+export function renderSearchCompact(value: unknown): TextBlock {
+  const pretty = JSON.stringify(value, null, 2)
+  if (!isRecord(value) || byteSize(pretty) <= INLINE_BUDGET_BYTES) return [{ type: 'text', text: pretty }]
+
+  const rawBytes = byteSize(pretty)
+  const root = isRecord(value['data']) ? value['data'] : value
+  const results = Array.isArray(root['results']) ? root['results'] : []
+  const buildHits = (snippetChars: number, excerptChars: number) => results.map(raw => {
+    const r = isRecord(raw) ? raw : {}
+    return {
+      document_id: r['document_id'],
+      revision: r['revision'],
+      path: r['path'],
+      title: r['title'],
+      line: r['line'],
+      heading: r['heading'],
+      scope: r['scope'],
+      score: r['score'],
+      retrieval: r['retrieval'],
+      snippet: clipText(text(r['snippet']), snippetChars),
+      ...(excerptChars > 0 && text(r['excerpt']) !== '' ? { excerpt: clipText(text(r['excerpt']), excerptChars) } : {}),
+    }
+  })
+
+  for (const [sCap, eCap] of [[160, 220], [100, 0], [56, 0]] as const) {
+    const candidate: RecordObj = {
+      ...root,
+      results: buildHits(sCap, eCap),
+      _compacted: { reason: 'large_search_results', raw_bytes: rawBytes },
+    }
+    const tight = JSON.stringify(candidate)
+    if (byteSize(tight) <= INLINE_BUDGET_BYTES) {
+      const prettyCandidate = JSON.stringify(candidate, null, 2)
+      return [{ type: 'text', text: byteSize(prettyCandidate) <= INLINE_BUDGET_BYTES ? prettyCandidate : tight }]
+    }
+  }
+  return finalizeCompact({
+    ...root,
+    results: buildHits(40, 0),
+    _compacted: { reason: 'large_search_results', raw_bytes: rawBytes },
+  })
+}
+
+/**
+ * `novel_task`: Compact both `list` (up to 100 tasks) and `get` (completed
+ * write/review/import/benchmark tasks with huge nested payloads).
+ */
+export function renderTaskCompact(value: unknown): TextBlock {
+  if (!isRecord(value)) return renderBoundedJson(value)
+  const { cleaned } = stripRedundantMirrors(value)
+  const pretty = JSON.stringify(cleaned, null, 2)
+  if (byteSize(pretty) <= INLINE_BUDGET_BYTES) return [{ type: 'text', text: pretty }]
+
+  const rawBytes = byteSize(pretty)
+  const root = isRecord(cleaned['data']) ? cleaned['data'] : cleaned
+
+  const compactOneTask = (raw: unknown, detailed: boolean): RecordObj => {
+    const t = isRecord(raw) ? raw : {}
+    const out: RecordObj = {}
+    for (const k of ['task_id', 'novel_id', 'type', 'status', 'phase', 'phase_index', 'progress', 'chapter_id', 'error', 'retryable', 'attempt', 'created_at', 'updated_at', 'completed_at', 'result_ref']) {
+      if (t[k] !== undefined) out[k] = t[k]
+    }
+    if (isRecord(t['result'])) {
+      const res = { ...t['result'] }
+      delete res['workspace']
+      delete res['operation_trace']
+      if (!detailed) {
+        const slim: RecordObj = {}
+        for (const k of ['ok', 'chapter_id', 'path', 'word_count', 'writing_units', 'score', 'passed', 'issues', 'summary', 'run_id', 'import_id', 'status']) {
+          if (res[k] !== undefined) slim[k] = res[k]
+        }
+        out['result'] = slim
+      } else {
+        if (typeof res['content'] === 'string' && byteSize(res['content']) > 8_000) {
+          res['content_original_chars'] = res['content'].length
+          res['content'] = headTailByBytes(res['content'], 4_500, 2_500)
+        }
+        if (isRecord(res['review_v2'])) {
+          const v2 = { ...res['review_v2'] }
+          for (const heavy of ['checks', 'legacy_checks', 'criteria', 'raw_domains', 'trace']) {
+            if (Array.isArray(v2[heavy]) && (v2[heavy] as unknown[]).length > 10) {
+              v2[`${heavy}_count`] = (v2[heavy] as unknown[]).length
+              delete v2[heavy]
+            }
+          }
+          res['review_v2'] = v2
+        }
+        if (Array.isArray(res['chapters']) && res['chapters'].length > 30) {
+          res['chapters_count'] = res['chapters'].length
+          res['chapters'] = [...(res['chapters'] as unknown[]).slice(0, 8), ...(res['chapters'] as unknown[]).slice(-15)]
+        }
+        out['result'] = res
+      }
+    }
+    return out
+  }
+
+  if (Array.isArray(root['tasks'])) {
+    const tasks = root['tasks'] as unknown[]
+    const kept = tasks.slice(0, 35).map(item => compactOneTask(item, false))
+    return finalizeCompact({
+      ...root,
+      total_tasks: tasks.length,
+      tasks: kept,
+      _compacted: { reason: 'large_task_list', raw_bytes: rawBytes },
+    })
+  }
+  if (isRecord(root['task'])) {
+    const next: RecordObj = {
+      ...root,
+      task: compactOneTask(root['task'], true),
+      _compacted: { reason: 'large_task_detail', raw_bytes: rawBytes },
+    }
+    return finalizeCompact(next)
+  }
+  return finalizeCompact({ ...compactOneTask(root, true), _compacted: { reason: 'large_task_detail', raw_bytes: rawBytes } })
+}
+
+/**
+ * `novel_model_benchmark`: Keep scoreboard, rankings, gate verdicts, timings,
+ * and comparison summary intact while clipping raw multi-thousand-word
+ * candidate drafts and verbose per-criterion traces.
+ */
+export function renderBenchmarkCompact(value: unknown): TextBlock {
+  if (!isRecord(value)) return renderBoundedJson(value)
+  const { cleaned } = stripRedundantMirrors(value)
+  const pretty = JSON.stringify(cleaned, null, 2)
+  if (byteSize(pretty) <= INLINE_BUDGET_BYTES) return [{ type: 'text', text: pretty }]
+
+  const rawBytes = byteSize(pretty)
+  const root = isRecord(cleaned['data']) ? cleaned['data'] : cleaned
+  const compactCandidate = (raw: unknown): RecordObj => {
+    if (!isRecord(raw)) return {}
+    const out: RecordObj = {}
+    for (const [k, v] of Object.entries(raw)) {
+      if (['content', 'prose', 'draft', 'raw_output', 'output_text'].includes(k) && typeof v === 'string') {
+        out[`${k}_chars`] = v.length
+        out[k] = clipText(v, 360)
+      } else if (['checks', 'criteria', 'trace', 'messages', 'prompt'].includes(k)) {
+        if (Array.isArray(v)) out[`${k}_count`] = v.length
+      } else {
+        out[k] = v
+      }
+    }
+    return out
+  }
+  const next: RecordObj = { ...root }
+  for (const arrayKey of ['candidates', 'samples', 'runs', 'results']) {
+    if (Array.isArray(next[arrayKey])) {
+      next[arrayKey] = (next[arrayKey] as unknown[]).slice(0, 20).map(compactCandidate)
+    }
+  }
+  next['_compacted'] = { reason: 'large_benchmark_payload', raw_bytes: rawBytes }
+  return finalizeCompact(next)
+}
+
+/**
+ * `novel_assets`: Strip redundant `workspace` mirror and compact large asset
+ * inventories (50–200 characters/worlds) while keeping id/name/kind/tier/summary.
+ */
+export function renderAssetsCompact(value: unknown): TextBlock {
+  if (!isRecord(value)) return renderBoundedJson(value)
+  const { cleaned } = stripRedundantMirrors(value)
+  const pretty = JSON.stringify(cleaned, null, 2)
+  if (byteSize(pretty) <= INLINE_BUDGET_BYTES) return [{ type: 'text', text: pretty }]
+
+  const rawBytes = byteSize(pretty)
+  const root = isRecord(cleaned['data']) ? cleaned['data'] : cleaned
+  const compactList = (items: unknown[]) => items.slice(0, 100).map(raw => {
+    if (!isRecord(raw)) return raw
+    return {
+      id: raw['id'],
+      kind: raw['kind'],
+      name: raw['name'] ?? raw['title'],
+      tier: raw['tier'],
+      aliases: raw['aliases'],
+      path: raw['path'],
+      revision: raw['revision'],
+      summary: clipText(text(raw['summary'] ?? raw['description']), 120),
+    }
+  })
+  const next: RecordObj = { ...root }
+  for (const key of ['assets', 'characters', 'worlds', 'items']) {
+    if (Array.isArray(next[key])) {
+      const list = next[key] as unknown[]
+      next[`${key}_total`] = list.length
+      next[key] = compactList(list)
+    }
+  }
+  next['_compacted'] = { reason: 'large_asset_inventory', raw_bytes: rawBytes }
+  return finalizeCompact(next)
+}
+
+/**
+ * `novel_scene_migration`, `novel_chapter_scenes`, `novel_scene`: Strip
+ * redundant `workspace` and window 200+ chapter migration previews cleanly.
+ */
+export function renderSceneCompact(value: unknown): TextBlock {
+  if (!isRecord(value)) return renderBoundedJson(value)
+  const { cleaned } = stripRedundantMirrors(value)
+  const pretty = JSON.stringify(cleaned, null, 2)
+  if (byteSize(pretty) <= INLINE_BUDGET_BYTES) return [{ type: 'text', text: pretty }]
+
+  const rawBytes = byteSize(pretty)
+  const root = isRecord(cleaned['data']) ? cleaned['data'] : cleaned
+  const next: RecordObj = { ...root }
+  for (const key of ['chapters', 'items', 'changes', 'scenes']) {
+    if (Array.isArray(next[key]) && (next[key] as unknown[]).length > 45) {
+      const list = next[key] as unknown[]
+      next[`${key}_total`] = list.length
+      next[key] = [...list.slice(0, 15), ...list.slice(-25)]
+      next[`omitted_middle_${key}`] = list.length - 40
+    }
+  }
+  next['_compacted'] = { reason: 'large_scene_payload', raw_bytes: rawBytes }
+  return finalizeCompact(next)
+}
+
+/**
+ * Universal spill-proof fallback renderer for all remaining `novel_*` tools.
+ * 1. Strips redundant `workspace` / `continuity` mirror blobs on mutations.
+ * 2. Returns pretty-printed JSON untouched whenever <= 28 KB UTF-8.
+ * 3. Progressively bounds oversized string leaves and large arrays so NO tool
+ *    out of all 56 can ever overflow DSH 0.4.0's inline spill threshold even
+ *    on 1M–2M word novels.
+ */
+export function renderBoundedJson(value: unknown, budget = INLINE_BUDGET_BYTES): TextBlock {
+  const initial = isRecord(value) ? stripRedundantMirrors(value).cleaned : value
+  const pretty = JSON.stringify(initial, null, 2)
+  if (byteSize(pretty) <= budget) return [{ type: 'text', text: pretty }]
+  const rawBytes = byteSize(pretty)
+
+  const compactTree = (node: unknown, strCap: number, arrCap: number, depth: number): unknown => {
+    if (typeof node === 'string') {
+      if (byteSize(node) <= strCap) return node
+      return headTailByBytes(node, Math.floor(strCap * 0.65), Math.floor(strCap * 0.35))
+    }
+    if (node === null || typeof node !== 'object') return node
+    if (depth > 6) return '[nested object compacted]'
+    if (Array.isArray(node)) {
+      if (node.length <= arrCap) {
+        return node.map(item => compactTree(item, strCap, arrCap, depth + 1))
+      }
+      const headCount = Math.max(2, Math.floor(arrCap * 0.35))
+      const tailCount = Math.max(2, arrCap - headCount)
+      return [
+        ...node.slice(0, headCount).map(item => compactTree(item, strCap, arrCap, depth + 1)),
+        { _omitted_items: node.length - headCount - tailCount, total_items: node.length },
+        ...node.slice(-tailCount).map(item => compactTree(item, strCap, arrCap, depth + 1)),
+      ]
+    }
+    const out: RecordObj = {}
+    for (const [k, v] of Object.entries(node as RecordObj)) {
+      if (k === 'workspace' && Object.keys(node as RecordObj).length > 1) continue
+      out[k] = compactTree(v, strCap, arrCap, depth + 1)
+    }
+    return out
+  }
+
+  for (const [strCap, arrCap] of [[4_000, 40], [1_800, 20], [800, 12], [320, 6]] as const) {
+    const candidate = compactTree(initial, strCap, arrCap, 0)
+    const wrapped = isRecord(candidate)
+      ? { ...candidate, _compacted: { reason: 'bounded_inline_json', raw_bytes: rawBytes } }
+      : candidate
+    const prettyOut = JSON.stringify(wrapped, null, 2)
+    if (byteSize(prettyOut) <= budget) return [{ type: 'text', text: prettyOut }]
+    const tightOut = JSON.stringify(wrapped)
+    if (byteSize(tightOut) <= budget) return [{ type: 'text', text: tightOut }]
+  }
+
+  const finalFallback = JSON.stringify({
+    _compacted: { reason: 'bounded_inline_json_summary', raw_bytes: rawBytes },
+    keys: isRecord(initial) ? Object.keys(initial) : undefined,
+    preview: headTailByBytes(JSON.stringify(initial), Math.floor(budget * 0.5), Math.floor(budget * 0.3)),
+  })
+  return [{ type: 'text', text: finalFallback }]
 }

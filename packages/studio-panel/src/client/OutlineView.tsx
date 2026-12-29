@@ -139,6 +139,7 @@ export function OutlineView({ fetchStudioApi, postStudioApi, t }: OutlineViewPro
   const [toast, setToast] = useState<{ text: string, bad: boolean } | null>(null)
   const [plans, setPlans] = useState<PlanInfo[]>([])
   const [activePlan, setActivePlan] = useState('')
+  const [filterQuery, setFilterQuery] = useState('')
   const [editor, setEditor] = useState<{ id: string, label: string, text: string, revision: string } | null>(null)
   const [draftBusy, setDraftBusy] = useState(false)
 
@@ -336,7 +337,7 @@ export function OutlineView({ fetchStudioApi, postStudioApi, t }: OutlineViewPro
   }
 
   const renderNode = (node: OutlineNode): ReactNode => {
-    const isCollapsed = collapsed.has(node.id)
+    const isCollapsed = filterQuery.trim() === '' && collapsed.has(node.id)
     const hasChildren = node.children.length > 0
     const editable = node.editable === true
     const titleValue = drafts[node.id]?.title ?? node.title
@@ -500,6 +501,31 @@ export function OutlineView({ fetchStudioApi, postStudioApi, t }: OutlineViewPro
     return clone
   }, [payload, plans, activePlan, activePlanInfo])
 
+  const totalChapters = useMemo(() => {
+    let count = 0
+    const walk = (nodes: readonly OutlineNode[]) => {
+      for (const node of nodes) {
+        if (node.kind === 'chapter') count += 1
+        walk(node.children)
+      }
+    }
+    walk(displayRoots)
+    return count
+  }, [displayRoots])
+
+  const filteredRoots = useMemo<OutlineNode[]>(() => {
+    const needle = filterQuery.trim().toLocaleLowerCase()
+    if (needle === '') return displayRoots
+    const prune = (node: OutlineNode): OutlineNode | null => {
+      const selfMatches = `${node.id} ${node.title} ${node.summary}`.toLocaleLowerCase().includes(needle)
+      if (selfMatches) return node
+      const keptChildren = node.children.map(prune).filter((child): child is OutlineNode => child !== null)
+      if (keptChildren.length === 0) return null
+      return { ...node, children: keptChildren }
+    }
+    return displayRoots.map(prune).filter((node): node is OutlineNode => node !== null)
+  }, [displayRoots, filterQuery])
+
   // ---------- 草案管理（新建 / 编辑 / 删除 / 并入正式大纲）----------
   const reloadPlans = useCallback(() => {
     loadPlans(postStudioApi)
@@ -597,8 +623,18 @@ export function OutlineView({ fetchStudioApi, postStudioApi, t }: OutlineViewPro
         {payload !== null && state === 'ready' && (
           <span className={css.toolbarMeta}>
             {t('outline.draftedCount')}: {payload.drafted_chapters}
+            {totalChapters > 0 ? ` · ${t('outline.totalCount')}: ${String(totalChapters)}` : ''}
           </span>
         )}
+        <input
+          type="search"
+          className={css.searchInput}
+          style={{ maxWidth: 210, height: 28, fontSize: 12 }}
+          aria-label={t('outline.filterPlaceholder')}
+          placeholder={t('outline.filterPlaceholder')}
+          value={filterQuery}
+          onChange={event => setFilterQuery(event.target.value)}
+        />
         <span className={css.toolbarMeta}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             {t('outline.plan.attach')}
@@ -695,7 +731,9 @@ export function OutlineView({ fetchStudioApi, postStudioApi, t }: OutlineViewPro
         {state === 'ready' && payload !== null && payload.roots.length > 0 && (
           <>
             {renderAddForm()}
-            <ul className={css.tree}>{displayRoots.map(renderNode)}</ul>
+            {filteredRoots.length === 0
+              ? <div className={css.notice}>{t('outline.filterNoMatch')}</div>
+              : <ul className={css.tree}>{filteredRoots.map(renderNode)}</ul>}
           </>
         )}
       </div>
