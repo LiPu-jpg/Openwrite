@@ -123,6 +123,8 @@ export type StudioPanelKey =
   | 'creation.writing.chapterProgress'
   | 'creation.reader.title'
   | 'creation.reader.readOnly'
+  | 'creation.reader.summary'
+  | 'creation.reader.details'
   | 'creation.reader.loading'
   | 'creation.reader.refresh'
   | 'creation.reader.openEditor'
@@ -130,6 +132,7 @@ export type StudioPanelKey =
   | 'creation.reader.documentId'
   | 'creation.reader.revision'
   | 'creation.reader.revisionUnavailable'
+  | 'creation.editor.wordCount'
   | 'creation.showChapters'
   | 'creation.hideChapters'
   | 'creation.inspector'
@@ -154,6 +157,7 @@ export type StudioPanelKey =
   | 'creation.acceptance.acceptedRevision'
   | 'creation.acceptance.operation'
   | 'creation.acceptance.stale'
+  | 'creation.acceptance.details'
   | 'creation.acceptance.refresh'
   | 'creation.acceptance.baseline'
   | 'creation.acceptance.external'
@@ -1470,6 +1474,8 @@ export const zh: Record<StudioPanelKey, string> = {
   'creation.writing.chapterProgress': '本章进度',
   'creation.reader.title': '连续审读',
   'creation.reader.readOnly': '按服务端章节顺序读取；每章标注当前 revision。',
+  'creation.reader.summary': '共 {chapters} 章 · 约 {words} 字',
+  'creation.reader.details': '版本信息',
   'creation.reader.loading': '正在载入全书正文…',
   'creation.reader.refresh': '刷新正文',
   'creation.reader.openEditor': '打开编辑',
@@ -1477,6 +1483,7 @@ export const zh: Record<StudioPanelKey, string> = {
   'creation.reader.documentId': '文档身份',
   'creation.reader.revision': '正文 revision',
   'creation.reader.revisionUnavailable': '服务端未提供',
+  'creation.editor.wordCount': '{words} 字',
   'creation.showChapters': '展开章节栏',
   'creation.hideChapters': '收起章节栏',
   'creation.inspector': '检查器',
@@ -1501,6 +1508,7 @@ export const zh: Record<StudioPanelKey, string> = {
   'creation.acceptance.acceptedRevision': '已接纳 revision',
   'creation.acceptance.operation': '接纳操作',
   'creation.acceptance.stale': '已过期派生结果',
+  'creation.acceptance.details': '版本详情',
   'creation.acceptance.refresh': '刷新接纳状态',
   'creation.acceptance.baseline': '以当前正文建立基线',
   'creation.acceptance.external': '接纳外部变化',
@@ -2091,7 +2099,7 @@ export const zh: Record<StudioPanelKey, string> = {
   'assets.relation.confirmed': '确认',
   'assets.relation.registered': '注记',
   'assets.relation.incoming': '被关联',
-  'assets.searchPlaceholder': '搜索名称 / ID / 类型 / 别名 / 标签 / 摘要…',
+  'assets.searchPlaceholder': '搜索名称、标签或摘要…',
   'assets.edit.open': '编辑',
   'assets.edit.name': '名称',
   'assets.edit.summary': '摘要',
@@ -2827,6 +2835,8 @@ export const en: Record<StudioPanelKey, string> = {
   'creation.writing.chapterProgress': 'Chapter progress',
   'creation.reader.title': 'Continuous reading',
   'creation.reader.readOnly': 'Reads the server chapter order and labels every chapter with its current revision.',
+  'creation.reader.summary': '{chapters} chapters · ~{words} chars',
+  'creation.reader.details': 'Revision info',
   'creation.reader.loading': 'Loading the manuscript…',
   'creation.reader.refresh': 'Refresh manuscript',
   'creation.reader.openEditor': 'Open editor',
@@ -2834,6 +2844,7 @@ export const en: Record<StudioPanelKey, string> = {
   'creation.reader.documentId': 'Document identity',
   'creation.reader.revision': 'Manuscript revision',
   'creation.reader.revisionUnavailable': 'Not supplied by server',
+  'creation.editor.wordCount': '{words} chars',
   'creation.showChapters': 'Show chapter rail',
   'creation.hideChapters': 'Hide chapter rail',
   'creation.inspector': 'Inspector',
@@ -2858,6 +2869,7 @@ export const en: Record<StudioPanelKey, string> = {
   'creation.acceptance.acceptedRevision': 'Accepted revision',
   'creation.acceptance.operation': 'Acceptance operation',
   'creation.acceptance.stale': 'Stale derived results',
+  'creation.acceptance.details': 'Revision details',
   'creation.acceptance.refresh': 'Refresh acceptance status',
   'creation.acceptance.baseline': 'Create baseline from current text',
   'creation.acceptance.external': 'Accept external change',
@@ -3429,7 +3441,7 @@ export const en: Record<StudioPanelKey, string> = {
   'assets.relation.confirmed': 'Confirmed',
   'assets.relation.registered': 'Annotation',
   'assets.relation.incoming': 'Incoming',
-  'assets.searchPlaceholder': 'Search name / id / type / aliases / tags / summary…',
+  'assets.searchPlaceholder': 'Search name, tag, or summary…',
   'assets.edit.open': 'Edit',
   'assets.edit.name': 'Name',
   'assets.edit.summary': 'Summary',

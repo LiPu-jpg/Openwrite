@@ -219,12 +219,34 @@ function parseContinuity(data: unknown): ContinuityPayload {
 /* --- foreshadowing layout: one column per layer, nodes ordered by target --- */
 
 const LAYER_ORDER = ['主线', '支线', '彩蛋']
-const NODE_W = 264
-const NODE_H = 62
+const NODE_W = 344
+const NODE_H = 88
 const NODE_GAP = 14
-const COL_GAP = 32
-const COL_PAD = 18
-const HEADER_H = 30
+const COL_GAP = 28
+const COL_PAD = 20
+const HEADER_H = 34
+
+/** Split a foreshadowing description into at most two neat SVG lines. */
+function wrapForeshadowLines(value: string, maxUnitsPerLine = 44): [string, string] {
+  const normalized = value.replace(/\s+/g, ' ').trim()
+  if (normalized === '') return ['—', '']
+  const charUnits = (ch: string): number => (ch.charCodeAt(0) > 0x2e7f ? 2 : 1)
+  const takeLine = (input: string, limit: number): { head: string; rest: string } => {
+    let units = 0
+    let index = 0
+    for (const ch of input) {
+      const next = units + charUnits(ch)
+      if (next > limit) break
+      units = next
+      index += ch.length
+    }
+    return { head: input.slice(0, index), rest: input.slice(index).trimStart() }
+  }
+  const first = takeLine(normalized, maxUnitsPerLine)
+  if (first.rest === '') return [first.head, '']
+  const second = takeLine(first.rest, maxUnitsPerLine - 2)
+  return [first.head, second.rest === '' ? second.head : `${second.head}…`]
+}
 
 interface PlacedForeshadow {
   node: ForeshadowNode
@@ -706,23 +728,27 @@ export function GraphView({ fetchStudioApi, postStudioApi, t }: GraphViewProps) 
                       />
                     )
                   })}
-                  {foreshadow.placed.map(({ node, x, y }) => (
-                    <g key={node.id}>
-                      <rect x={x} y={y} width={NODE_W} height={NODE_H} rx={10}
-                        className={css.foreshadowNode} data-status={node.status} />
-                      <text x={x + 12} y={y + 24} className={css.graphNodeTitle}>
-                        {clip(node.content, 20)}
-                      </text>
-                      <text x={x + 12} y={y + 45} className={css.graphNodeMeta}>
-                        {[
-                          `${t('graph.weight')} ${node.weight}`,
-                          node.targetChapter !== '' ? `${t('graph.target')} ${node.targetChapter}` : '',
-                          node.status,
-                        ].filter(part => part !== '').join(' · ')}
-                      </text>
-                      <title>{`${node.id} · ${node.content}`}</title>
-                    </g>
-                  ))}
+                  {foreshadow.placed.map(({ node, x, y }) => {
+                    const [line1, line2] = wrapForeshadowLines(node.content)
+                    return (
+                      <g key={node.id}>
+                        <rect x={x} y={y} width={NODE_W} height={NODE_H} rx={10}
+                          className={css.foreshadowNode} data-status={node.status} />
+                        <text x={x + 14} y={y + 25} className={css.graphNodeTitle}>
+                          <tspan x={x + 14} dy={0}>{line1}</tspan>
+                          {line2 !== '' && <tspan x={x + 14} dy={19}>{line2}</tspan>}
+                        </text>
+                        <text x={x + 14} y={y + 69} className={css.graphNodeMeta}>
+                          {[
+                            `${t('graph.weight')} ${node.weight}`,
+                            node.targetChapter !== '' ? `${t('graph.target')} ${node.targetChapter}` : '',
+                            node.status,
+                          ].filter(part => part !== '').join(' · ')}
+                        </text>
+                        <title>{`${node.id} · ${node.content}`}</title>
+                      </g>
+                    )
+                  })}
                 </svg>
               </div>
             )}

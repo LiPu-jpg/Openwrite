@@ -5,6 +5,12 @@ export declare function unwrapData(value: unknown): JsonRecord;
 export declare function asText(value: unknown): string;
 export declare function asFiniteNumber(value: unknown): number | null;
 export declare function asInteger(value: unknown, fallback?: number): number;
+/**
+ * Count writing units identically to OpenWrite Core's `count_writing_units`:
+ * CJK characters plus whitespace-delimited non-CJK words, excluding markdown
+ * headings, HTML comments (including state/relation markers), and inline markup.
+ */
+export declare function countWritingUnits(text: string): number;
 /** Server-recorded connection-test outcome on a profile (null = untested). */
 export type ModelTestRecordDto = {
     status: 'ok' | 'failed';

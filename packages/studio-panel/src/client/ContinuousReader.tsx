@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { MarkdownText } from './MarkdownText.tsx'
 import type { StudioApiInjected } from './api.ts'
-import { parseReadingPacket } from './dto.ts'
+import { countWritingUnits, parseReadingPacket } from './dto.ts'
 import type { ChapterSummary } from './WorkbenchStore.ts'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import css from './Workbench.module.css'
@@ -139,11 +139,23 @@ export function ContinuousReader({
     return () => { cancelled = true }
   }, [chaptersSignature, fetchStudioApi, readingOrderRevision, reload])
 
+  const totalWords = useMemo(
+    () => documents.reduce((sum, item) => sum + countWritingUnits(item.content), 0),
+    [documents],
+  )
+
   return <section className={css.continuousReader} aria-label={t('creation.reader.title')}>
     <header className={css.readerHeader}>
       <div>
         <strong>{t('creation.reader.title')}</strong>
-        <span>{t('creation.reader.readOnly')}</span>
+        <span>
+          {documents.length > 0
+            ? `${t('creation.reader.summary')
+              .replace('{chapters}', String(documents.length))
+              .replace('{words}', totalWords.toLocaleString())} · `
+            : ''}
+          {t('creation.reader.readOnly')}
+        </span>
       </div>
       <button type="button" disabled={state === 'loading'} onClick={() => setReload(value => value + 1)}>
         {t('creation.reader.refresh')}
@@ -152,23 +164,34 @@ export function ContinuousReader({
     {state === 'loading' && <div className={css.centerNotice} role="status">{t('creation.reader.loading')}</div>}
     {loadError !== '' && <div className={css.readerError} role="alert">{loadError}</div>}
     {state === 'ready' && loadError === '' && documents.length === 0 && <div className={css.centerNotice}>{t('creation.empty')}</div>}
-    {documents.map(item => <article key={item.chapter.occurrenceId || `${String(item.occurrence)}:${item.path}`}
-      id={`reader-chapter-${String(item.occurrence)}`} className={css.readerChapter} data-active={item.occurrence === activeOccurrence}>
-      <header>
-        <div>
-          <span>{String(item.occurrence + 1).padStart(2, '0')}</span>
-          <strong>{chapters[item.occurrence]?.title ?? item.chapter.title}</strong>
-        </div>
-        <button type="button" onClick={() => onOpenChapter(item.path, item.chapter.occurrenceId)}>{t('creation.reader.openEditor')}</button>
-      </header>
-      <dl>
-        <div><dt>{t('creation.reader.path')}</dt><dd><code>{item.path}</code></dd></div>
-        {item.documentId !== '' && <div><dt>{t('creation.reader.documentId')}</dt><dd><code>{item.documentId}</code></dd></div>}
-        <div><dt>{t('creation.reader.revision')}</dt><dd><code>{item.revision || t('creation.reader.revisionUnavailable')}</code></dd></div>
-      </dl>
-      {item.error !== ''
-        ? <div className={css.readerError}>{item.error}</div>
-        : <div className={css.readerContent}><MarkdownText text={item.content} /></div>}
-    </article>)}
+    {documents.map(item => {
+      const chapterWords = countWritingUnits(item.content)
+      return <article key={item.chapter.occurrenceId || `${String(item.occurrence)}:${item.path}`}
+        id={`reader-chapter-${String(item.occurrence)}`} className={css.readerChapter} data-active={item.occurrence === activeOccurrence}>
+        <header>
+          <div>
+            <span>{String(item.occurrence + 1).padStart(2, '0')}</span>
+            <strong>{chapters[item.occurrence]?.title ?? item.chapter.title}</strong>
+            {chapterWords > 0 && (
+              <span className={css.readerChapterWords}>
+                {t('creation.editor.wordCount').replace('{words}', chapterWords.toLocaleString())}
+              </span>
+            )}
+          </div>
+          <button type="button" onClick={() => onOpenChapter(item.path, item.chapter.occurrenceId)}>{t('creation.reader.openEditor')}</button>
+        </header>
+        <details className={css.readerMetaDisclosure}>
+          <summary>{t('creation.reader.details')}</summary>
+          <dl>
+            <div><dt>{t('creation.reader.path')}</dt><dd><code>{item.path}</code></dd></div>
+            {item.documentId !== '' && <div><dt>{t('creation.reader.documentId')}</dt><dd><code>{item.documentId}</code></dd></div>}
+            <div><dt>{t('creation.reader.revision')}</dt><dd><code>{item.revision || t('creation.reader.revisionUnavailable')}</code></dd></div>
+          </dl>
+        </details>
+        {item.error !== ''
+          ? <div className={css.readerError}>{item.error}</div>
+          : <div className={css.readerContent}><MarkdownText text={item.content} /></div>}
+      </article>
+    })}
   </section>
 }

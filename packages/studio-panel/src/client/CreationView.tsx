@@ -35,7 +35,7 @@ import { useWorkbench, workbenchStore, type ChapterSummary } from './WorkbenchSt
 import { consumeRevealTarget, subscribeRevealTarget } from './view-navigation.ts'
 import { ContinuousReader } from './ContinuousReader.tsx'
 import {
-  chapterForeshadowActions, chapterSprintStats, parseChapterWorkBrief, parseReadingOrder,
+  chapterForeshadowActions, chapterSprintStats, countWritingUnits, parseChapterWorkBrief, parseReadingOrder,
   type ChapterForeshadowBucket, type ChapterForeshadowItemDto, type ChapterWorkBriefDto, type ReadingOrderDto,
 } from './dto.ts'
 import { useBindStudioContext } from './workspace-context.ts'
@@ -751,6 +751,14 @@ export function CreationView(props: CreationViewProps) {
       { bucket: 'to_plant', label: 'creation.foreshadow.toPlant', items: workBrief.foreshadowing.to_plant },
     ]
   const mentions = useMemo(() => uniqueMentionAssets(findManuscriptMentions(draft, mentionAssets)), [draft, mentionAssets])
+  const activeWordCount = useMemo(
+    () => countWritingUnits(draft !== '' ? draft : (document_?.content ?? '')),
+    [draft, document_?.content],
+  )
+  const acceptanceCompact = acceptance !== null
+    && acceptance.status === 'current'
+    && !acceptance.needsReview
+    && acceptanceError === ''
   const visibleMentionChoices = mentionChoices !== null
     && mentionChoices.workspaceId === (workspaceId ?? '')
     && mentionChoices.chapterPath === path ? mentionChoices : null
@@ -2059,7 +2067,14 @@ export function CreationView(props: CreationViewProps) {
         <header className={css.editorHeader}>
           <div className={css.editorIdentity}>
             <strong>{document_?.title || activeChapter?.title || t('creation.empty')}</strong>
-            <span>{path}</span>
+            <div className={css.editorMetaRow}>
+              <span>{path}</span>
+              {activeWordCount > 0 && (
+                <span className={css.editorWordCount}>
+                  {t('creation.editor.wordCount').replace('{words}', activeWordCount.toLocaleString())}
+                </span>
+              )}
+            </div>
             {writingProgress.bookTarget > 0 && <span className={css.writingProgress}
               title={`${t('creation.writing.bookProgress')}: ${String(writingProgress.bookUnits)} / ${String(writingProgress.bookTarget)} · ${t('creation.writing.chapterTarget')}: ${String(writingProgress.chapterTarget)}`}>
               {t('creation.writing.bookProgress')} {writingProgress.bookUnits.toLocaleString()} / {writingProgress.bookTarget.toLocaleString()}
@@ -2332,9 +2347,10 @@ export function CreationView(props: CreationViewProps) {
 
         {!readerMode && (acceptanceState === 'loading' || acceptanceState === 'error' || acceptance !== null) && (
           <section className={css.acceptanceCard} data-status={acceptance?.status ?? acceptanceState}
+            data-compact={acceptanceCompact}
             aria-label={t('creation.acceptance.title')} aria-live="polite">
             <header className={css.acceptanceHeader}>
-              <ShieldAlert size={15} aria-hidden="true" />
+              <ShieldAlert size={14} aria-hidden="true" />
               <strong>{t('creation.acceptance.title')}</strong>
               <span>{acceptanceState === 'loading'
                 ? t('creation.acceptance.loading')
@@ -2350,13 +2366,16 @@ export function CreationView(props: CreationViewProps) {
             {acceptanceError !== '' && <p className={css.acceptanceError}>{acceptanceError}</p>}
             {acceptance !== null && (
               <>
-                {acceptance.message !== '' && <p className={css.acceptanceMessage}>{acceptance.message}</p>}
-                <dl className={css.acceptanceDetails}>
-                  <div><dt>{t('creation.acceptance.currentRevision')}</dt><dd><code>{acceptance.currentRevision || '—'}</code></dd></div>
-                  <div><dt>{t('creation.acceptance.acceptedRevision')}</dt><dd><code>{acceptance.acceptedRevision || '—'}</code></dd></div>
-                  {acceptance.operationId !== '' && <div><dt>{t('creation.acceptance.operation')}</dt><dd><code>{acceptance.operationId}</code></dd></div>}
-                  {acceptance.impacts.length > 0 && <div><dt>{t('creation.acceptance.stale')}</dt><dd>{acceptance.impacts.join(' · ')}</dd></div>}
-                </dl>
+                <details className={css.acceptanceDisclosure} open={!acceptanceCompact}>
+                  <summary>{t('creation.acceptance.details')}</summary>
+                  {acceptance.message !== '' && <p className={css.acceptanceMessage}>{acceptance.message}</p>}
+                  <dl className={css.acceptanceDetails}>
+                    <div><dt>{t('creation.acceptance.currentRevision')}</dt><dd><code>{acceptance.currentRevision || '—'}</code></dd></div>
+                    <div><dt>{t('creation.acceptance.acceptedRevision')}</dt><dd><code>{acceptance.acceptedRevision || '—'}</code></dd></div>
+                    {acceptance.operationId !== '' && <div><dt>{t('creation.acceptance.operation')}</dt><dd><code>{acceptance.operationId}</code></dd></div>}
+                    {acceptance.impacts.length > 0 && <div><dt>{t('creation.acceptance.stale')}</dt><dd>{acceptance.impacts.join(' · ')}</dd></div>}
+                  </dl>
+                </details>
                 <div className={css.acceptanceActions}>
                   {['baseline_required', 'baseline_pending', 'untracked', 'missing_baseline'].includes(acceptance.status) && (
                     <button type="button" disabled={acceptanceBusy !== ''}

@@ -28,6 +28,23 @@ export function asInteger(value: unknown, fallback = 0): number {
   return number === null ? fallback : Math.round(number)
 }
 
+/**
+ * Count writing units identically to OpenWrite Core's `count_writing_units`:
+ * CJK characters plus whitespace-delimited non-CJK words, excluding markdown
+ * headings, HTML comments (including state/relation markers), and inline markup.
+ */
+export function countWritingUnits(text: string): number {
+  if (text === '') return 0
+  const prose = text
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/^\s{0,3}#{1,6}\s+.*$/gm, '')
+    .replace(/[`*_~>#[\](){|}]/g, ' ')
+  const cjk = prose.match(/[\u3400-\u4dbf\u4e00-\u9fff]/g)?.length ?? 0
+  const nonCjk = prose.replace(/[\u3400-\u4dbf\u4e00-\u9fff]/g, ' ')
+  const words = nonCjk.match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g)?.length ?? 0
+  return cjk + words
+}
+
 function asStringList(value: unknown): string[] {
   return Array.isArray(value) ? value.map(asText).filter(item => item !== '') : []
 }

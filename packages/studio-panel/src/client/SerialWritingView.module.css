@@ -29,8 +29,17 @@
 }
 
 .root header small {
-  overflow-wrap: anywhere;
-  color: var(--dsw-alias-label-secondary);
+  display: inline-block;
+  max-width: min(100%, 560px);
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: var(--dsw-radius-xs, 4px);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-tertiary);
+  font: 11px/1.5 var(--dsw-font-family-mono, ui-monospace, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .root label {
@@ -100,22 +109,60 @@
 
 .root th,
 .root td {
-  padding: 9px 10px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 
-.root th {
+.root thead th {
+  padding: 9px 10px;
+  background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
   font-weight: 500;
+  white-space: nowrap;
+}
+
+.root tbody th {
+  width: 72px;
+  padding-left: 10px;
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.root tbody td:last-child {
+  padding-right: 12px;
+  color: var(--dsw-alias-label-secondary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.root tbody tr:last-child th,
+.root tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .root tbody tr:hover {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.root td input {
+.root td input:not([type='checkbox']) {
   width: 100%;
   box-sizing: border-box;
+  border-color: transparent;
+  background: transparent;
+  padding: 5px 8px;
+}
+
+.root td input:not([type='checkbox']):hover {
+  border-color: var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+}
+
+.root td input:not([type='checkbox']):focus {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-bg-base);
 }
 
 .root details {
@@ -124,6 +171,8 @@
 
 .scroll {
   overflow-x: auto;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md, 8px);
 }
 
 .facts,

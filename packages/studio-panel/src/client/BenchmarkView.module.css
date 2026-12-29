@@ -200,7 +200,7 @@
 .benchmarkRunGroupHeader > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
 .benchmarkRun { display: grid; gap: 6px; width: 100%; padding: 11px; margin-bottom: 6px; border: 1px solid transparent; border-radius: var(--dsw-radius-md, 8px); background: transparent; color: var(--dsw-alias-label-primary); text-align: left; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; }
 .benchmarkRun:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.benchmarkRun[data-active='true'] { border-color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 5%, var(--dsw-alias-bg-base)); }
+.benchmarkRun[data-active='true'] { border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); background: var(--dsw-alias-interactive-bg-active); }
 .runHeading { justify-content: space-between; min-width: 0; gap: 6px; }
 .runHeading > strong { overflow-wrap: anywhere; font-size: 13px; }
 .benchmarkRun > span:not(.runHeading), .benchmarkRun > small { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.5; }
@@ -247,9 +247,10 @@
 .benchmarkStatus[data-status='failed'] { color: var(--dsw-alias-state-error-primary); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent); }
 .benchmarkOutputList { display: grid; gap: 8px; }
 .benchmarkOutput { border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; }
-.benchmarkOutput summary { padding: 12px; color: var(--dsw-alias-label-primary); cursor: pointer; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.benchmarkOutput pre { max-height: 560px; margin: 0; padding: 18px; overflow: auto; border-top: 1px solid var(--dsw-alias-border-l2); font: inherit; font-size: 13px; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
-.benchmarkOutput p { padding: 16px; border-top: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.benchmarkOutput summary { padding: 12px 16px; color: var(--dsw-alias-label-primary); cursor: pointer; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.benchmarkOutput[open] > summary { border-bottom: 1px solid var(--dsw-alias-border-l2); }
+.benchmarkOutput pre { max-width: 740px; max-height: 560px; margin: 0 auto; padding: 20px 24px; overflow: auto; font: inherit; font-size: 14.5px; line-height: 1.92; letter-spacing: 0.01em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.benchmarkOutput p { padding: 14px 16px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .metadataSection { margin-top: 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; }
 .metadataSection > summary { min-height: 44px; padding: 12px; font-size: 12px; font-weight: 500; }
 .metadataSection[open] > summary { border-bottom: 1px solid var(--dsw-alias-border-l2); }

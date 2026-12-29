@@ -350,7 +350,7 @@ export function ResearchView({ fetchStudioApi, postStudioApi, t, initialReportId
 
   return <div className={css.root}>
     <div className={css.toolbar}>
-      <span className={css.toolbarMeta}>
+      <span className={state === 'ready' && surface !== null && !surface.available ? css.researchToolbarHint : css.toolbarMeta}>
         {state === 'ready' && surface !== null && (surface.available
           ? `${t('research.reports')}: ${visibleReports.length}/${surface.reports.length} · ${surface.searchProvider ?? '—'} · ${surface.modelRoute?.model ?? '—'}`
           : surface.setupHint || t('research.unavailable'))}
@@ -405,7 +405,14 @@ export function ResearchView({ fetchStudioApi, postStudioApi, t, initialReportId
         </div>
       </aside>
       <main className={css.mainPane}>
-        {selectedId === '' && <div className={css.detailNotice}>{t('research.selectHint')}</div>}
+        {selectedId === '' && (
+          <div className={css.mainEmpty}>
+            <p className={css.mainEmptyTitle}>{t('research.reports')}</p>
+            <p className={css.mainEmptyHint}>
+              {surface.available ? t('research.selectHint') : (surface.setupHint || t('research.selectHint'))}
+            </p>
+          </div>
+        )}
         {selectedId !== '' && reportState === 'loading' && <div className={css.detailNotice}>{t('research.report.loading')}</div>}
         {selectedId !== '' && reportState === 'error' && <div className={css.detailNotice}><span className={css.errorText}>{reportError}</span> <button type="button" className={css.button} onClick={() => void openReport(selectedId)}>{t('retry')}</button></div>}
         {selectedId !== '' && reportState === 'ready' && report !== null && detail !== null && <article className={css.detail}>

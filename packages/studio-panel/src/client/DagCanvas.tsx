@@ -51,7 +51,7 @@ interface ReviewDagViewProps {
 
 const elk = new ELK()
 const NODE_WIDTH = 214
-const NODE_HEIGHT = 84
+const NODE_HEIGHT = 74
 
 
 /** 详情面板中文字段标签（英文界面回退显示原始键名）。 */
@@ -126,8 +126,8 @@ async function layout(nodes: Node[], edges: Edge[]): Promise<Node[]> {
     layoutOptions: {
       'elk.algorithm': 'layered',
       'elk.direction': 'RIGHT',
-      'elk.spacing.nodeNode': '34',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '72',
+      'elk.spacing.nodeNode': '20',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '64',
       'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
     },
     children: nodes.map(node => ({ id: node.id, width: NODE_WIDTH, height: NODE_HEIGHT })),
@@ -146,7 +146,7 @@ function DagCanvas({ artifact, kind, chapterId, postStudioApi, t }: { artifact: 
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [flow, setFlow] = useState<ReactFlowInstance<Node, Edge> | null>(null)
   const graphNodes = artifact.graph.nodes ?? {}
-  const fitMinimumZoom = compact || expanded ? 0.92 : 0.8
+  const fitMinimumZoom = compact ? 0.55 : 0.35
 
   // 章节/过滤变化时重置选择，避免详情面板指向已不存在的节点。
   useEffect(() => { setSelectedId('') }, [artifact, expanded, filter])
@@ -245,7 +245,7 @@ function DagCanvas({ artifact, kind, chapterId, postStudioApi, t }: { artifact: 
       setEdges(rawEdges)
       frame = requestAnimationFrame(() => {
         if (!active || flow === null) return
-        void flow.fitView({ padding: 0.16, minZoom: fitMinimumZoom, maxZoom: 1 }).then(() => {
+        void flow.fitView({ padding: 0.14, minZoom: fitMinimumZoom, maxZoom: 0.95 }).then(() => {
           if (!active || !compact || kind !== 'review') return
           const columns = new Map<number, Node[]>()
           for (const node of placed) {
