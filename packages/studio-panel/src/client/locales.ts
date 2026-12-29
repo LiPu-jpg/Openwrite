@@ -124,6 +124,10 @@ export type StudioPanelKey =
   | 'creation.reader.title'
   | 'creation.reader.readOnly'
   | 'creation.reader.summary'
+  | 'creation.reader.windowSummary'
+  | 'creation.reader.loadPrevious'
+  | 'creation.reader.loadNext'
+  | 'creation.reader.loadingMore'
   | 'creation.reader.details'
   | 'creation.reader.loading'
   | 'creation.reader.refresh'
@@ -982,6 +986,12 @@ export type StudioPanelKey =
   | 'benchmark.error'
   | 'benchmark.coverage'
   | 'benchmark.gate'
+  | 'benchmark.gate.pass'
+  | 'benchmark.gate.advisoryPass'
+  | 'benchmark.gate.blocked'
+  | 'benchmark.gate.fail'
+  | 'benchmark.gate.inconclusive'
+  | 'benchmark.gate.notRecorded'
   | 'benchmark.delivery'
   | 'benchmark.productionGate'
   | 'benchmark.productionGateMissing'
@@ -1475,6 +1485,10 @@ export const zh: Record<StudioPanelKey, string> = {
   'creation.reader.title': '连续审读',
   'creation.reader.readOnly': '按服务端章节顺序读取；每章标注当前 revision。',
   'creation.reader.summary': '共 {chapters} 章 · 约 {words} 字',
+  'creation.reader.windowSummary': '已载入第 {start}–{end} 章 / 共 {total} 章 · 约 {words} 字',
+  'creation.reader.loadPrevious': '加载更早章节（还有 {count} 章）',
+  'creation.reader.loadNext': '加载后续章节（还有 {count} 章）',
+  'creation.reader.loadingMore': '正在载入更多章节…',
   'creation.reader.details': '版本信息',
   'creation.reader.loading': '正在载入全书正文…',
   'creation.reader.refresh': '刷新正文',
@@ -2476,6 +2490,12 @@ export const zh: Record<StudioPanelKey, string> = {
   'benchmark.error': '错误',
   'benchmark.coverage': '覆盖率',
   'benchmark.gate': '质量门槛',
+  'benchmark.gate.pass': '通过',
+  'benchmark.gate.advisoryPass': '建议通过',
+  'benchmark.gate.blocked': '已阻断',
+  'benchmark.gate.fail': '未通过',
+  'benchmark.gate.inconclusive': '结论未定',
+  'benchmark.gate.notRecorded': '未记录',
   'benchmark.delivery': '交付建议',
   'benchmark.productionGate': '生产门槛',
   'benchmark.productionGateMissing': '未记录（非生产批准）',
@@ -2836,6 +2856,10 @@ export const en: Record<StudioPanelKey, string> = {
   'creation.reader.title': 'Continuous reading',
   'creation.reader.readOnly': 'Reads the server chapter order and labels every chapter with its current revision.',
   'creation.reader.summary': '{chapters} chapters · ~{words} chars',
+  'creation.reader.windowSummary': 'Loaded ch. {start}–{end} of {total} · ~{words} chars',
+  'creation.reader.loadPrevious': 'Load earlier chapters ({count} more)',
+  'creation.reader.loadNext': 'Load more chapters ({count} more)',
+  'creation.reader.loadingMore': 'Loading more chapters…',
   'creation.reader.details': 'Revision info',
   'creation.reader.loading': 'Loading the manuscript…',
   'creation.reader.refresh': 'Refresh manuscript',
@@ -3701,6 +3725,12 @@ export const en: Record<StudioPanelKey, string> = {
   'benchmark.error': 'Error',
   'benchmark.coverage': 'Coverage',
   'benchmark.gate': 'Quality gate',
+  'benchmark.gate.pass': 'Pass',
+  'benchmark.gate.advisoryPass': 'Advisory pass',
+  'benchmark.gate.blocked': 'Blocked',
+  'benchmark.gate.fail': 'Fail',
+  'benchmark.gate.inconclusive': 'Inconclusive',
+  'benchmark.gate.notRecorded': 'Not recorded',
   'benchmark.delivery': 'Delivery advice',
   'benchmark.productionGate': 'Production gate',
   'benchmark.productionGateMissing': 'Not recorded (not production approval)',

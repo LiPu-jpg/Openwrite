@@ -420,6 +420,17 @@ export function BenchmarkView({ fetchStudioApi, postStudioApi, t, initialRunId =
     return t('benchmark.mode.unknown')
   }
 
+  const gateLabel = (value: string): string => {
+    const normalized = value.trim().toLowerCase()
+    if (normalized === 'pass') return t('benchmark.gate.pass')
+    if (normalized === 'advisory_pass') return t('benchmark.gate.advisoryPass')
+    if (normalized === 'blocked') return t('benchmark.gate.blocked')
+    if (normalized === 'fail') return t('benchmark.gate.fail')
+    if (normalized === 'inconclusive') return t('benchmark.gate.inconclusive')
+    if (normalized === 'not_recorded') return t('benchmark.gate.notRecorded')
+    return value || '—'
+  }
+
   const valueOrDash = (value: unknown): string => nullableText(value) ?? '—'
   const numberOrDash = (value: unknown): string => {
     const amount = optionalNumber(value)
@@ -758,9 +769,9 @@ export function BenchmarkView({ fetchStudioApi, postStudioApi, t, initialRunId =
                     <td>{errorCell(item)}</td>
                     <td>{numberOrDash(item['quality_score'])}</td>
                     <td>{typeof item['coverage'] === 'number' ? `${Math.round(item['coverage'] * 100)}%` : '—'}</td>
-                    <td>{text(item['gate_status']) || '—'}</td>
-                    <td>{text(item['delivery_status']) || '—'}</td>
-                    <td>{text(item['production_gate_status']) || t('benchmark.productionGateMissing')}</td>
+                    <td>{gateLabel(text(item['gate_status']))}</td>
+                    <td>{gateLabel(text(item['delivery_status']))}</td>
+                    <td>{text(item['production_gate_status']) ? gateLabel(text(item['production_gate_status'])) : t('benchmark.productionGateMissing')}</td>
                     <td>{usageCell(item)}</td>
                     <td>{costCell(item)}</td>
                     {latencyCell(item)}

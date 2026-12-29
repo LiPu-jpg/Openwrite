@@ -43,9 +43,15 @@
 
 .migrationHeading code,
 .statusRow code {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  word-break: break-all;
+  max-width: min(100%, 240px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: var(--dsw-radius-xs, 4px);
+  background: var(--dsw-alias-bg-base, transparent);
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
 }
 
 .header h2,
@@ -326,7 +332,10 @@
 .previewList {
   display: grid;
   gap: 6px;
+  max-height: 240px;
   margin-top: 10px;
+  padding-right: 4px;
+  overflow-y: auto;
   counter-reset: preview;
 }
 

@@ -114,12 +114,16 @@
 }
 
 .root thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   padding: 9px 10px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
+  box-shadow: inset 0 -1px 0 var(--dsw-alias-border-l2);
 }
 
 .root tbody th {
@@ -170,7 +174,8 @@
 }
 
 .scroll {
-  overflow-x: auto;
+  max-height: min(480px, 54vh);
+  overflow: auto;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md, 8px);
 }

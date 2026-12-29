@@ -96,7 +96,7 @@ function ExportPreflightCard({ preflight, t }: { preflight: ExportPreflightDto; 
       </section>
     </div>
     <section className={css.exportDetailSection}>
-      <h3>{t('tools.export.order')}</h3>
+      <h3>{t('tools.export.order')}{preflight.actual_order.length > 0 ? ` (${preflight.actual_order.length})` : ''}</h3>
       {preflight.actual_order.length === 0
         ? <p>{t('tools.export.orderEmpty')}</p>
         : <ol className={css.exportChapterList}>{preflight.actual_order.map((chapterId, index) => {

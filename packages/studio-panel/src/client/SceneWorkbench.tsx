@@ -584,7 +584,7 @@ export function SceneWorkbench({ fetchStudioApi, postStudioApi }: SceneWorkbench
           <div className={css.statusRow} data-status={structure.status}>
             <strong>{statusText.label}</strong>
             <span>{statusText.explanation}</span>
-            {structure.revision !== '' && <code title="场景结构 revision">rev {structure.revision}</code>}
+            {structure.revision !== '' && <code title={`场景结构 revision: ${structure.revision}`}>rev {structure.revision}</code>}
           </div>
 
           {structure.plannedMissingChapters > 0 && (
@@ -694,9 +694,12 @@ export function SceneWorkbench({ fetchStudioApi, postStudioApi }: SceneWorkbench
             <div className={css.migrationHeading}>
               <div>
                 <h3 id="migration-preview-title">迁移预览（只读）</h3>
-                <p>应用前逐项核对；预览本身不会写入项目。</p>
+                <p>
+                  {preview !== null && preview.rows.length > 0 ? `共 ${preview.rows.length} 项 · ` : ''}
+                  应用前逐项核对；预览本身不会写入项目。
+                </p>
               </div>
-              {preview?.revision !== '' && <code>preview rev {preview?.revision}</code>}
+              {preview?.revision !== '' && <code title={`preview rev ${preview?.revision}`}>preview rev {preview?.revision}</code>}
             </div>
             {previewError !== '' && <p className={`${css.notice} ${css.bad}`}>无法读取迁移预览：{previewError}</p>}
             {preview === null && previewError === '' && <p className={css.notice}>暂无迁移预览。</p>}

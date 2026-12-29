@@ -1965,6 +1965,12 @@ export function CreationView(props: CreationViewProps) {
     }
   }
 
+  const chapterListRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const activeButton = chapterListRef.current?.querySelector<HTMLElement>('[data-active="true"]')
+    activeButton?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeChapterIndex, visibleChapters.length])
+
   const versionReason = (reason: string) => {
     if (reason === 'autosave') return t('creation.history.reason.autosave')
     if (reason === 'manual') return t('creation.history.reason.manual')
@@ -2022,7 +2028,7 @@ export function CreationView(props: CreationViewProps) {
         {readingOrderState === 'ready' && missingChapterCount > 0 && <div className={css.orderNotice}>
           {t('creation.order.missingCount')} {missingChapterCount}
         </div>}
-        <div className={css.chapterList}>
+        <div className={css.chapterList} ref={chapterListRef}>
           {visibleChapters.map(({ chapter, index }) => (
             <button key={chapter.occurrenceId || `${String(index)}:${chapter.path}`} type="button" className={css.chapterButton} data-active={index === activeChapterIndex}
               aria-current={index === activeChapterIndex ? 'page' : undefined}

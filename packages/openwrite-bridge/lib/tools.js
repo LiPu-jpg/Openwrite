@@ -12,6 +12,7 @@ import { ToolArgsError, parameterSchemaSpecToJsonSchema, validateJsonSchemaValue
 import { StudioError } from './client.js';
 import { materializeChapterDelivery } from './dog-delivery.js';
 import { materializeCompletedDogTaskReview, materializeDogReview, reviewChapterId } from './dog-review.js';
+import { renderContextPreviewCompact, renderContinuityCompact, renderForeshadowingCompact, renderOutlineAuditCompact, renderOutlineCompact, renderReadingOrderCompact, renderReviewCompact, renderStatusCompact, } from './render-compact.js';
 /** Render an arbitrary JSON payload as pretty-printed model-facing text. */
 function renderJson(value) {
     return [{ type: 'text', text: JSON.stringify(value, null, 2) }];
@@ -390,7 +391,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
         name: 'novel_status',
         description: 'Get a snapshot of the current OpenWrite novel project: title, chapters, word counts, writing targets, and focus compass.',
         parameters: {},
-        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderStatusCompact(value) },
         timeoutMs,
         isConcurrencySafe: () => true,
         async execute(_args, exec) {
@@ -442,7 +443,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
             chapter: { type: 'string', description: 'Chapter id (e.g. "ch_0007"); omit or pass "next" for the next chapter to write.' },
             include_agent_payload: { type: 'boolean', description: 'Include the full writer payload, rendered initial messages and document inventory. Later segment/retry messages depend on the write request.' },
         },
-        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderContextPreviewCompact(value) },
         timeoutMs,
         isConcurrencySafe: () => true,
         async execute(args, exec) {
@@ -456,7 +457,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
         parameters: {
             chapter: { type: 'string', description: 'Optional chapter id to get a writing recommendation for.' },
         },
-        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderOutlineCompact(value) },
         timeoutMs,
         isConcurrencySafe: () => true,
         async execute(args, exec) {
@@ -480,7 +481,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
             target_index: { type: 'integer', description: 'Zero-based position inside the target volume.' },
             expected_revision: { type: 'string', description: 'Fresh reading-order revision used for CAS.' },
         },
-        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderReadingOrderCompact(value) },
         timeoutMs,
         isConcurrencySafe: args => ['get'].includes(args.action),
         async execute(args, exec) {
@@ -982,18 +983,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
         },
         output: {
             schema: JSON_OUTPUT_SCHEMA,
-            render: (_args, value) => {
-                // Studio's `/api/review` embeds the entire `workspace` snapshot for UI
-                // refreshes, which routinely exceeds DSH 0.4.0 `spill-policy`'s inline
-                // token budget and causes the review findings themselves to spill. Omit
-                // the redundant `workspace` blob when rendering the model/UI text copy
-                // while keeping `result`, `dog_review`, and `dog_delivery` intact.
-                if (value !== null && typeof value === 'object' && !Array.isArray(value) && 'result' in value && 'workspace' in value) {
-                    const { workspace: _omitted, ...compact } = value;
-                    return renderJson(compact);
-                }
-                return renderJson(value);
-            },
+            render: (_args, value) => renderReviewCompact(value),
         },
         timeoutMs,
         async execute(args, exec) {
@@ -1063,7 +1053,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
             target_chapter: { type: 'string', description: 'Chapter id the foreshadowing should pay off at (create).' },
             status: { type: 'string', description: 'New node status (update).' },
         },
-        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderForeshadowingCompact(value) },
         timeoutMs,
         async execute(args, exec) {
             const client = clientFor(exec);
@@ -2034,7 +2024,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
         name: 'novel_continuity',
         description: 'Get the continuity report: unresolved foreshadowing, character state drift, and timeline consistency of the current project.',
         parameters: {},
-        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderContinuityCompact(value) },
         timeoutMs,
         isConcurrencySafe: () => true,
         async execute(_args, exec) {
@@ -2352,7 +2342,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
             start: { type: 'string', description: 'Optional first chapter ID.' },
             end: { type: 'string', description: 'Optional last chapter ID.' },
         },
-        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderJson(value) },
+        output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderOutlineAuditCompact(value) },
         timeoutMs, isConcurrencySafe: () => true,
         async execute(args, exec) {
             return await clientFor(exec).getJson('/api/outline/audit', { group_id: args.group_id ?? '', start: args.start ?? '', end: args.end ?? '' }, exec.signal);

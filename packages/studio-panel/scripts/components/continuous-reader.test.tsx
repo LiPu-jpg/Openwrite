@@ -103,4 +103,71 @@ describe('continuous reader refresh', () => {
     expect(screen.getByText('First body')).toBeTruthy()
     expect(screen.getByRole('alert')).toBeTruthy()
   })
+
+  it('anchors long novels (>25 chapters) around the active chapter and loads earlier/later windows on demand', async () => {
+    const chapters = Array.from({ length: 60 }, (_, index) => ({
+      occurrenceId: `occ_${index + 1}`,
+      documentId: `doc_${index + 1}`,
+      path: `ch_${index + 1}.md`,
+      revision: 'r1',
+      status: 'present',
+      title: `Chapter ${index + 1}`,
+    })) as ChapterSummary[]
+
+    const fetch = vi.fn(async (url: string) => {
+      const parsed = new URL(url, 'http://localhost')
+      const anchorId = parsed.searchParams.get('document_id') ?? ''
+      const before = Number(parsed.searchParams.get('before') ?? '0')
+      const after = Number(parsed.searchParams.get('after') ?? '0')
+      const anchorIndex = chapters.findIndex(c => c.occurrenceId === anchorId)
+      const start = Math.max(0, anchorIndex - before)
+      const end = Math.min(chapters.length - 1, anchorIndex + after)
+      const slice = chapters.slice(start, end + 1)
+      return {
+        schema_version: 'openwrite.reading-packet.v1',
+        revision: 'rev-60',
+        anchor_document_id: chapters[anchorIndex]?.documentId ?? '',
+        anchor_occurrence_id: anchorId,
+        start_index: start,
+        end_index: end,
+        has_previous: start > 0,
+        has_next: end < chapters.length - 1,
+        complete: start === 0 && end === chapters.length - 1,
+        documents: slice.map((c, offset) => ({
+          occurrence_id: c.occurrenceId,
+          document_id: c.documentId,
+          path: c.path,
+          previous_occurrence_id: start + offset > 0 ? chapters[start + offset - 1]!.occurrenceId : '',
+          next_occurrence_id: start + offset < chapters.length - 1 ? chapters[start + offset + 1]!.occurrenceId : '',
+          revision: 'r1',
+          status: 'present',
+          title: c.title,
+          content: `Body of ${c.title}`,
+        })),
+        issues: [],
+      }
+    })
+
+    render(<ContinuousReader
+      chapters={chapters}
+      activePath="ch_58.md"
+      activeOccurrenceId="occ_58"
+      readingOrderRevision="rev-60"
+      fetchStudioApi={fetch}
+      onOpenChapter={vi.fn()}
+      t={(key: string) => key}
+    />)
+
+    // Initial load fetches only ONE bounded packet around chapter 58 (ch 53..60)
+    expect(await screen.findByText('Body of Chapter 58')).toBeTruthy()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Body of Chapter 1')).toBeNull()
+    expect(screen.getByText('Body of Chapter 53')).toBeTruthy()
+    expect(screen.getByText('Body of Chapter 60')).toBeTruthy()
+
+    // Clicking load-previous fetches the preceding 15 chapters (ch 38..52) on demand
+    fireEvent.click(screen.getByRole('button', { name: /creation\.reader\.loadPrevious/ }))
+    expect(await screen.findByText('Body of Chapter 40')).toBeTruthy()
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
 })
