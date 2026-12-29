@@ -254,7 +254,7 @@ Read, write and create the plain documents of the current project (notes, briefs
 | --- | --- | --- | --- |
 | action | string | 是 | ["read","write","create"]；Document operation. |
 | path | string | 否 | Document path relative to the novel data root (read/write). Writable roots are src/ and data/manuscript/; create derives its path from kind and name. |
-| content | string | 否 | Full new document content (max 2 MB). |
+| content | string | 否 | Full new document content (max 8 MB). |
 | version | string | 否 | The version fingerprint from novel_doc(action="read") (optimistic lock). |
 | force | boolean | 否 | Bypass the version check (default false). |
 | kind | string | 否 | Document kind for create: "character" or "world" (the server derives the file path). |
@@ -805,7 +805,7 @@ Search the novel project (semantic + exact match) across chapters, outline, and 
 | --- | --- | --- | --- |
 | q | string | 是 | The search query. |
 | scope | string | 否 | Search scope, e.g. "all" (default), "chapters", "outline", "assets". |
-| limit | integer | 否 | Maximum number of results (server default 20). |
+| limit | integer | 否 | Maximum number of results (server default 20, max 200). |
 
 ## novel_settle_backfill
 
@@ -920,7 +920,7 @@ Read or save shared project terminology, review_terms toggle, concrete noun lexi
 
 ## novel_writing_targets
 
-Immediate compatibility write for targets the author has already authorized exactly; otherwise use novel_change_plan(action="structured"). Update the project writing targets. Ranges: book_words 10000-5000000, chapter_words 200-50000, outline_volume_words 100-5000, outline_act_words 80-3000, outline_section_words 50-2000, outline_chapter_words 30-1000. Omitted fields keep their current values.
+Immediate compatibility write for targets the author has already authorized exactly; otherwise use novel_change_plan(action="structured"). Update the project writing targets. Ranges: book_words 10000-20000000, chapter_words 200-50000, outline_volume_words 100-5000, outline_act_words 80-3000, outline_section_words 50-2000, outline_chapter_words 30-1000. Omitted fields keep their current values.
 
 影响：会提交操作或保存文件；具体取决于 action/参数。
 

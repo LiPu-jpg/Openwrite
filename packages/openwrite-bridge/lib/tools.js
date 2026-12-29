@@ -782,7 +782,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
         parameters: {
             q: { type: 'string', required: true, description: 'The search query.' },
             scope: { type: 'string', description: 'Search scope, e.g. "all" (default), "chapters", "outline", "assets".' },
-            limit: { type: 'integer', description: 'Maximum number of results (server default 20).' },
+            limit: { type: 'integer', description: 'Maximum number of results (server default 20, max 200).' },
         },
         output: { schema: JSON_OUTPUT_SCHEMA, render: (_args, value) => renderSearchCompact(value) },
         timeoutMs,
@@ -807,7 +807,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
         parameters: {
             action: { type: 'string', required: true, enum: ['read', 'write', 'create'], description: 'Document operation.' },
             path: { type: 'string', description: 'Document path relative to the novel data root (read/write). Writable roots are src/ and data/manuscript/; create derives its path from kind and name.' },
-            content: { type: 'string', description: 'Full new document content (max 2 MB).' },
+            content: { type: 'string', description: 'Full new document content (max 8 MB).' },
             version: { type: 'string', description: 'The version fingerprint from novel_doc(action="read") (optimistic lock).' },
             force: { type: 'boolean', description: 'Bypass the version check (default false).' },
             kind: { type: 'string', description: 'Document kind for create: "character" or "world" (the server derives the file path).' },
@@ -1986,7 +1986,7 @@ export function registerNovelTools(ctx, clientFactory, options) {
     ctx.tools.register(defineTool({
         name: 'novel_writing_targets',
         description: 'Immediate compatibility write for targets the author has already authorized exactly; otherwise use ' +
-            'novel_change_plan(action="structured"). Update the project writing targets. Ranges: book_words 10000-5000000, chapter_words 200-50000, ' +
+            'novel_change_plan(action="structured"). Update the project writing targets. Ranges: book_words 10000-20000000, chapter_words 200-50000, ' +
             'outline_volume_words 100-5000, outline_act_words 80-3000, outline_section_words 50-2000, ' +
             'outline_chapter_words 30-1000. Omitted fields keep their current values.',
         parameters: {

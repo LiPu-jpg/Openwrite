@@ -45,8 +45,8 @@ const DEBOUNCE_MS = 350
  */
 const SEARCH_TIMEOUT_MS = 30_000
 
-/** Result limits supported by Core ProjectSearchIndex (cap 50). */
-const RESULT_LIMITS = [20, 50] as const
+/** Result limits supported by Core ProjectSearchIndex (cap 200). */
+const RESULT_LIMITS = [20, 50, 100, 200] as const
 type ResultLimit = (typeof RESULT_LIMITS)[number]
 
 /** Canonical scope values, display order (server: CANONICAL_SEARCH_SCOPES). */
