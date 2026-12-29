@@ -37,8 +37,8 @@ STAGE_NAMES = (
     "complete",
 )
 SUPPORTED_SUFFIXES = {".txt", ".md", ".markdown"}
-MAX_SOURCE_BYTES = 32 * 1024 * 1024
-MAX_CHAPTERS = 10_000
+MAX_SOURCE_BYTES = 64 * 1024 * 1024
+MAX_CHAPTERS = 20_000
 
 FaultInjector = Callable[[str], None]
 
@@ -598,9 +598,10 @@ class ManuscriptImportService:
         expected_targets = {
             str(item["chapter_id"]): Path(str(item["target_path"])).resolve() for item in plan
         }
+        canonical_index = self._canonical_chapter_index()
         for chapter_id, target in expected_targets.items():
             duplicates = [
-                path for path in self._canonical_paths(chapter_id) if path.resolve() != target
+                path for path in canonical_index.get(chapter_id, []) if path.resolve() != target
             ]
             if duplicates:
                 raise ManuscriptImportError(
@@ -1082,10 +1083,11 @@ class ManuscriptImportService:
         chapters: Iterable[Mapping[str, Any]],
     ) -> None:
         del operation
+        canonical_index = self._canonical_chapter_index()
         conflicts: dict[str, list[str]] = {}
         for item in chapters:
             chapter_id = str(item["chapter_id"])
-            paths = self._canonical_paths(chapter_id)
+            paths = canonical_index.get(chapter_id, [])
             if paths:
                 conflicts[chapter_id] = [str(path) for path in paths]
         if conflicts:
@@ -1098,6 +1100,21 @@ class ManuscriptImportService:
                     "paths": [path for cid in chapter_ids for path in conflicts[cid]],
                 },
             )
+
+    def _canonical_chapter_index(self) -> dict[str, list[Path]]:
+        manuscript_root = self.novel_root / "data" / "manuscript"
+        index: dict[str, list[Path]] = {}
+        if not manuscript_root.is_dir():
+            return index
+        for path in manuscript_root.rglob("ch_*.md"):
+            if (
+                path.is_file()
+                and not any(part.startswith(".") for part in path.relative_to(manuscript_root).parts)
+            ):
+                index.setdefault(path.stem, []).append(path.resolve())
+        for cid in index:
+            index[cid].sort()
+        return index
 
     def _canonical_paths(self, chapter_id: str) -> list[Path]:
         manuscript_root = self.novel_root / "data" / "manuscript"

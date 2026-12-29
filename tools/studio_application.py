@@ -684,12 +684,14 @@ class StudioApplication:
             }
         self.config = self._load_config()
         snapshot = self._service().workspace_snapshot()
-        reading_order = self.reading_order()
         from tools.manuscript_acceptance import ManuscriptAcceptanceService
 
         manuscript_acceptance = ManuscriptAcceptanceService(
             self.project_root, self.novel_id
         ).inspect()
+        reading_order = self.reading_order(
+            manuscript_acceptance=manuscript_acceptance
+        )
         return {
             "version": __version__,
             "initialized": True,
@@ -3579,12 +3581,18 @@ class StudioApplication:
         except (OSError, ValueError) as exc:
             raise StudioError(str(exc)) from exc
 
-    def reading_order(self) -> dict[str, Any]:
+    def reading_order(
+        self,
+        *,
+        manuscript_acceptance: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         from tools.reading_order import ReadingOrderError, ReadingOrderService
 
         self.require_project()
         try:
-            return ReadingOrderService(self.project_root, self.novel_id).surface()
+            return ReadingOrderService(self.project_root, self.novel_id).surface(
+                manuscript_acceptance=manuscript_acceptance
+            )
         except ReadingOrderError as exc:
             raise self._translate_reading_order_error(exc) from exc
 

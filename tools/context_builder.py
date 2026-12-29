@@ -220,8 +220,8 @@ class ContextBuilder:
         if hierarchy and hasattr(hierarchy, "get_dramatic_context"):
             dramatic_context = hierarchy.get_dramatic_context(chapter_id)
 
-        # 9. 加载运行时状态文件
-        truth = self.truth_manager.load_truth_files()
+        # 9. 加载运行时状态文件（上下文滚动投影：保留结构化正典与近章明细，旧章归档摘要）
+        truth = self.truth_manager.load_context_truth_files(chapter_id)
         chapter_summaries = self.chapter_memory.render_context(chapter_id, max_chars=4000)
         semantic_references, semantic_retrieval = self._get_semantic_references(
             chapter_id,
@@ -230,16 +230,10 @@ class ContextBuilder:
             character_states=character_states,
         )
 
-        # 10. pending_hooks 现在从 foreshadowing state 获取
-        # 伏笔状态已在前面加载到 foreshadowing 变量中
-        pending_hooks_str = ""
-        if foreshadowing and hasattr(foreshadowing, "pending"):
-            pending_hooks_str = "\n".join(
-                [
-                    f"- [{n.get('id', '?')}] {n.get('content', '')[:50]}..."
-                    for n in foreshadowing.pending[:10]
-                ]
-            )
+        # 10. pending_hooks 按紧迫度（本章待收 > 逾期待收 > 近期铺垫 > 高权重）排序输出
+        pending_hooks_str = self._format_foreshadowing_summary(
+            foreshadowing, chapter_id, current_chapter
+        )
 
         # 11. 构建 context
         from tools.scene_integration import build_scene_context
@@ -597,6 +591,27 @@ class ContextBuilder:
         character_ids = list(dict.fromkeys(character_ids))
 
         if not character_ids:
+            # Fallback ONLY when the chapter has no explicit or mentioned characters:
+            # pull immediate-scene characters from the tail of the previous chapter.
+            prev_tail = self._get_recent_chapters(chapter_id, limit=1)[-1500:]
+            if prev_tail and profiles_dir.is_dir():
+                prev_inferred: list[tuple[int, str]] = []
+                for profile_path in sorted(profiles_dir.glob("*.md")):
+                    text = self._load_text(profile_path)
+                    profile = self._parse_character_profile(profile_path, profile_path.stem)
+                    if not profile:
+                        continue
+                    positions = [
+                        prev_tail.rfind(identifier)
+                        for identifier in shared_document_lookup_keys(profile_path, content=text)
+                        if identifier and identifier in prev_tail
+                    ]
+                    if positions:
+                        prev_inferred.append((max(positions), profile.name or profile.character_id))
+                prev_inferred.sort(key=lambda item: item[0], reverse=True)
+                character_ids = list(dict.fromkeys(name for _, name in prev_inferred))[:5]
+
+        if not character_ids:
             return profiles
 
         # 加载角色档案（静态信息）
@@ -633,24 +648,42 @@ class ContextBuilder:
     def _merge_dynamic_character_state(self, profiles: List[CharacterProfile]):
         """从真相文件合并角色的动态状态
 
-        动态信息（当前位置、当前状态、当前目标）从真相文件读取，
-        而不是从静态的角色档案读取。
+        动态信息（当前位置、当前状态、当前目标）优先从结构化 runtime_state.json
+        读取，其次回退到 current_state.md / relationships.md 表格解析。
         """
-        # 加载真相文件
         truth_manager = self.truth_manager
-        truth = truth_manager.load_truth_files()
+        structured_states: Dict[str, Dict[str, str]] = {}
+        try:
+            state_path = truth_manager.world_dir / "runtime_state.json"
+            if state_path.is_file():
+                runtime_state = truth_manager.load_runtime_state()
+                for key, item in (getattr(runtime_state, "characters", None) or {}).items():
+                    entry = {
+                        "location": str(getattr(item, "location", "") or "").strip(),
+                        "status": str(getattr(item, "state", "") or "").strip(),
+                    }
+                    for lookup in (str(key or "").strip(), str(getattr(item, "name", "") or "").strip()):
+                        if lookup:
+                            structured_states[lookup] = entry
+        except Exception:
+            structured_states = {}
 
-        # 从 current_state.md 解析角色动态状态
+        truth = truth_manager.load_context_truth_files()
         dynamic_states = self._parse_current_state_for_characters(truth.current_state, truth.relationships)
 
-        # 合并到 profiles
+        # 合并到 profiles（同时兼容 character_id 与显示名 name）
         for profile in profiles:
-            char_id = profile.character_id
-            if char_id in dynamic_states:
-                state = dynamic_states[char_id]
-                profile.current_location = state.get("location", "")
-                profile.current_status = state.get("status", "")
-                # current_location 和 current_status 会用于 to_context_text()
+            merged: Dict[str, str] = {}
+            for lookup in (profile.character_id, profile.name):
+                if lookup and lookup in dynamic_states:
+                    merged.update({k: v for k, v in dynamic_states[lookup].items() if v})
+                if lookup and lookup in structured_states:
+                    merged.update({k: v for k, v in structured_states[lookup].items() if v})
+            if merged:
+                if merged.get("location"):
+                    profile.current_location = merged["location"]
+                if merged.get("status"):
+                    profile.current_status = merged["status"]
 
     def _get_inline_character_states(
         self,
@@ -825,6 +858,71 @@ class ContextBuilder:
             else [],
             related=static.get("relationships", []),
         )
+
+    def _format_foreshadowing_summary(
+        self,
+        foreshadowing: Optional[ForeshadowingState],
+        chapter_id: str,
+        current_chapter: Optional[OutlineNode],
+        *,
+        max_items: int = 20,
+        max_content_chars: int = 160,
+    ) -> str:
+        """Render urgency-ranked open foreshadowing hooks (due > overdue > upcoming > weight)."""
+        if not foreshadowing:
+            return ""
+        current_idx = self._parse_chapter_index(chapter_id)
+        explicit_payoffs = {
+            str(pid).strip()
+            for pid in (getattr(current_chapter, "payoff_of", None) or [])
+            if str(pid).strip()
+        }
+        seen_ids: set[str] = set()
+        candidates: list[tuple[tuple[int, int, int, int], str]] = []
+        raw_nodes: list[dict[str, Any]] = []
+        for bucket in (
+            getattr(foreshadowing, "pending", None) or [],
+            getattr(foreshadowing, "planted", None) or [],
+        ):
+            for node in bucket:
+                if isinstance(node, dict):
+                    raw_nodes.append(node)
+
+        for seq, node in enumerate(raw_nodes):
+            node_id = str(node.get("id") or f"hook_{seq}").strip()
+            if node_id in seen_ids:
+                continue
+            seen_ids.add(node_id)
+            content = str(node.get("content") or node.get("description") or "").strip()
+            if not content:
+                continue
+            target_ch = str(node.get("target_chapter") or node.get("recovered_in") or "").strip()
+            target_idx = self._parse_chapter_index(target_ch)
+            try:
+                weight = int(node.get("weight") or 5)
+            except (TypeError, ValueError):
+                weight = 5
+
+            if node_id in explicit_payoffs or (current_idx > 0 and target_idx == current_idx):
+                urgency = 0
+                tag = "本章待收"
+            elif current_idx > 0 and 0 < target_idx < current_idx:
+                urgency = 1
+                tag = f"逾期待收(原定{target_ch})"
+            elif current_idx > 0 and current_idx < target_idx <= current_idx + 10:
+                urgency = 2
+                tag = f"近期回收({target_ch})"
+            else:
+                urgency = 3
+                tag = f"长线({target_ch})" if target_ch else "长线伏笔"
+
+            clipped = content[:max_content_chars] + ("…" if len(content) > max_content_chars else "")
+            line = f"- [{node_id}][{tag}] {clipped}"
+            distance = abs(target_idx - current_idx) if (current_idx > 0 and target_idx > 0) else 9999
+            candidates.append(((urgency, -weight, distance, seq), line))
+
+        candidates.sort(key=lambda item: item[0])
+        return "\n".join(line for _, line in candidates[:max_items])
 
     def _get_foreshadowing_state(self, chapter_id: str) -> ForeshadowingState:
         """获取伏笔状态

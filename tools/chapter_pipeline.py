@@ -924,7 +924,7 @@ def execute_write_chapter(project_root: Path, args: dict[str, Any]) -> dict[str,
             scheduler.start_stage(workflow, active_stage)
             context = ContextBuilder(project_root, novel_id).build_generation_context(chapter_id)
             truth_manager = TruthFilesManager(project_root, novel_id)
-            truth = truth_manager.load_truth_files()
+            truth = truth_manager.load_context_truth_files(chapter_id)
             baseline_state = truth_manager.load_runtime_state()
             scheduler.complete_stage(
                 workflow,

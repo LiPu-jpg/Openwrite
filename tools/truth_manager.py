@@ -80,6 +80,186 @@ class StateSnapshot:
     files: TruthFiles
 
 
+DEFAULT_CONTEXT_TRUTH_RECENT_CHAPTERS = 12
+DEFAULT_CONTEXT_TRUTH_MAX_CHARS = 3600
+
+
+def _truth_chapter_index(chapter_id: str) -> int:
+    match = re.search(r"(\d+)", str(chapter_id or ""))
+    return int(match.group(1)) if match else 0
+
+
+def _normalize_digest_text(text: str) -> str:
+    cleaned = re.sub(r"阶段\([^)]*\)[：:]\s*", "", text)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
+def _compact_chapter_note_block(
+    body: str,
+    *,
+    target_chapter: str = "",
+    recent_window: int = DEFAULT_CONTEXT_TRUTH_RECENT_CHAPTERS,
+    budget_chars: int = DEFAULT_CONTEXT_TRUTH_MAX_CHARS,
+) -> str:
+    """Fold older `### ch_XXX` notes into a deduplicated historical digest while
+    keeping the most recent `recent_window` chapters verbatim."""
+    parts = re.split(r"(?m)(?=^###\s+)", body.strip())
+    lead = ""
+    blocks: list[tuple[int, str, str]] = []
+    for part in parts:
+        chunk = part.strip()
+        if not chunk:
+            continue
+        heading_match = re.match(r"^###\s+([^\n]+)\n?(.*)$", chunk, re.S)
+        if not heading_match:
+            lead = f"{lead}\n\n{chunk}".strip() if lead else chunk
+            continue
+        heading = heading_match.group(1).strip()
+        note_body = heading_match.group(2).strip()
+        blocks.append((_truth_chapter_index(heading), heading, note_body))
+
+    if not blocks:
+        if len(body) <= budget_chars:
+            return body
+        return body[-budget_chars:]
+
+    target_idx = _truth_chapter_index(target_chapter)
+    if target_idx > 0:
+        eligible = [b for b in blocks if b[0] == 0 or b[0] <= target_idx]
+        if eligible:
+            blocks = eligible
+
+    if len(blocks) <= recent_window and len(body) <= budget_chars:
+        return body
+
+    recent_blocks = blocks[-recent_window:] if recent_window > 0 else []
+    older_blocks = blocks[:-recent_window] if recent_window > 0 else blocks
+
+    # Build deduplicated historical milestone digest from older chapters
+    digest_block = ""
+    if older_blocks:
+        first_ch = older_blocks[0][1]
+        last_ch = older_blocks[-1][1]
+        digest_budget = max(360, min(900, budget_chars // 3))
+        seen_norms: set[str] = set()
+        milestones: list[str] = []
+        # Walk older blocks and keep distinct milestone transitions (always bias
+        # toward first, turning-point, and latest distinct summaries)
+        distinct: list[tuple[str, str]] = []
+        for _idx, heading, note_body in older_blocks:
+            one_line = re.sub(r"\s+", " ", note_body).strip()
+            if not one_line:
+                continue
+            norm = _normalize_digest_text(one_line)
+            if norm in seen_norms:
+                continue
+            seen_norms.add(norm)
+            distinct.append((heading, one_line))
+        if distinct:
+            # Always keep earliest milestone + most recent distinct milestones within budget
+            ordered = [distinct[0], *distinct[1:][-8:]] if len(distinct) > 9 else distinct
+            used = 0
+            for heading, one_line in ordered:
+                clipped = one_line[:110] + ("…" if len(one_line) > 110 else "")
+                line = f"- {heading}：{clipped}"
+                if milestones and used + len(line) + 1 > digest_budget:
+                    break
+                milestones.append(line)
+                used += len(line) + 1
+        header = f"### 历史阶段归档摘要（{first_ch}–{last_ch}，共 {len(older_blocks)} 章已滚动合并）"
+        digest_block = header + ("\n" + "\n".join(milestones) if milestones else "")
+
+    # Fit recent window verbatim within remaining budget (newest chapters prioritized)
+    reserved = len(lead) + len(digest_block) + 12
+    recent_budget = max(600, budget_chars - reserved)
+    selected_recent: list[str] = []
+    used_recent = 0
+    for _idx, heading, note_body in reversed(recent_blocks):
+        rendered = f"### {heading}\n\n{note_body}" if note_body else f"### {heading}"
+        if selected_recent and used_recent + len(rendered) + 2 > recent_budget:
+            break
+        if not selected_recent and len(rendered) > recent_budget:
+            rendered = rendered[:recent_budget]
+        selected_recent.append(rendered)
+        used_recent += len(rendered) + 2
+    selected_recent.reverse()
+
+    out_parts = [p for p in (lead, digest_block, *selected_recent) if p]
+    return "\n\n".join(out_parts)
+
+
+def compact_truth_for_context(
+    text: str,
+    *,
+    target_chapter: str = "",
+    recent_window: int = DEFAULT_CONTEXT_TRUTH_RECENT_CHAPTERS,
+    max_chars: int = DEFAULT_CONTEXT_TRUTH_MAX_CHARS,
+) -> str:
+    """Return a bounded context-ready view of a truth document without modifying disk.
+
+    Short documents (`<= max_chars`) are returned verbatim. Long multi-hundred-chapter
+    documents preserve all structured canonical sections (characters, resources,
+    structured relationships, open threads) and the most recent `recent_window`
+    chapters verbatim, while rolling older `### ch_XXX` notes into a compact
+    deduplicated historical digest so even 500–2,000 chapter novels stay O(1).
+    """
+    raw = str(text or "").strip()
+    if not raw or len(raw) <= max_chars:
+        return raw
+
+    sections = re.split(r"(?m)(?=^##\s+)", raw)
+    incremental_markers = ("后续章节状态增量", "后续章节账本增量", "后续章节关系增量")
+    static_parts: list[tuple[int, str]] = []
+    incremental_parts: list[tuple[int, str, str]] = []
+
+    for pos, sec in enumerate(sections):
+        chunk = sec.strip()
+        if not chunk:
+            continue
+        first_line = chunk.splitlines()[0].strip()
+        is_incremental = (
+            any(marker in first_line for marker in incremental_markers)
+            or bool(re.search(r"(?m)^###\s+ch_\d+", chunk))
+        )
+        if is_incremental and re.search(r"(?m)^###\s+", chunk):
+            heading_line = first_line if first_line.startswith("## ") else ""
+            body = chunk[len(heading_line) :].strip() if heading_line else chunk
+            incremental_parts.append((pos, heading_line, body))
+        else:
+            static_parts.append((pos, chunk))
+
+    if not incremental_parts:
+        # Unstructured giant truth file: keep baseline head + most recent tail
+        head_budget = min(1000, max_chars // 3)
+        tail_budget = max(400, max_chars - head_budget - 40)
+        return (
+            f"{raw[:head_budget].rstrip()}\n\n"
+            f"…（中间历史记录已折叠，完整档案保留于运行态文件）…\n\n"
+            f"{raw[-tail_budget:].lstrip()}"
+        )
+
+    static_chars = sum(len(chunk) for _, chunk in static_parts)
+    # Keep canonical structured sections intact while guaranteeing incremental
+    # recent chapters still get meaningful budget.
+    remaining = max(1200, max_chars - min(static_chars, max_chars // 2))
+    per_inc_budget = max(800, remaining // len(incremental_parts))
+
+    rebuilt: list[tuple[int, str]] = list(static_parts)
+    for pos, heading_line, body in incremental_parts:
+        compacted_body = _compact_chapter_note_block(
+            body,
+            target_chapter=target_chapter,
+            recent_window=recent_window,
+            budget_chars=per_inc_budget,
+        )
+        section_text = f"{heading_line}\n\n{compacted_body}".strip() if heading_line else compacted_body
+        rebuilt.append((pos, section_text))
+
+    rebuilt.sort(key=lambda item: item[0])
+    return "\n\n".join(chunk for _, chunk in rebuilt if chunk.strip()).strip()
+
+
 class TruthFilesManager:
     """真相文件管理器
 
@@ -158,6 +338,46 @@ class TruthFilesManager:
                 truth.metadata[attr_name] = self._default_metadata(attr_name, "")
 
         return truth
+
+    def load_context_truth_files(
+        self,
+        target_chapter: str = "",
+        *,
+        recent_window: int = DEFAULT_CONTEXT_TRUTH_RECENT_CHAPTERS,
+        max_chars_per_doc: int = DEFAULT_CONTEXT_TRUTH_MAX_CHARS,
+    ) -> TruthFiles:
+        """Load truth files projected into a bounded rolling window for LLM context.
+
+        Full canonical history remains intact on disk (`runtime_state.json` and
+        `data/world/*.md`). For long novels (50–2,000+ chapters), older
+        `### ch_XXX` notes are rolled into a deduplicated historical milestone
+        digest while keeping structured canonical state and the latest
+        `recent_window` chapters verbatim so continuity never starves or blows
+        the protected context budget.
+        """
+        full = self.load_truth_files()
+        projected = TruthFiles(
+            current_state=compact_truth_for_context(
+                full.current_state,
+                target_chapter=target_chapter,
+                recent_window=recent_window,
+                max_chars=max_chars_per_doc,
+            ),
+            ledger=compact_truth_for_context(
+                full.ledger,
+                target_chapter=target_chapter,
+                recent_window=recent_window,
+                max_chars=max_chars_per_doc,
+            ),
+            relationships=compact_truth_for_context(
+                full.relationships,
+                target_chapter=target_chapter,
+                recent_window=recent_window,
+                max_chars=max_chars_per_doc,
+            ),
+            metadata=dict(full.metadata),
+        )
+        return projected
 
     def save_truth_files(self, truth: TruthFiles):
         """保存所有真相文件。

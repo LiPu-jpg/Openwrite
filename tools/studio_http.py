@@ -1086,6 +1086,7 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
         large_json_routes = {
             "/api/assets/package/preview",
             "/api/manuscript-imports/prepare",
+            "/api/manuscript-imports/structure",
         }
         max_length = (
             MAX_ASSET_PACKAGE_REQUEST_BYTES

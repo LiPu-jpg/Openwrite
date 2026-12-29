@@ -82,8 +82,25 @@ class ChapterWorkBriefService:
         recent_limit: int = 20,
     ) -> dict[str, Any]:
         """Return a fresh brief for one manuscript or planned outline chapter."""
+        return self._get_brief(
+            chapter_id,
+            document_id=document_id,
+            recent_limit=recent_limit,
+        )
+
+    def _get_brief(
+        self,
+        chapter_id: str,
+        *,
+        document_id: str | None = None,
+        recent_limit: int = 20,
+        batch_context: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         clean_id = self._chapter_id(chapter_id)
-        path, planned = self._resolve_chapter_source(clean_id)
+        if batch_context is not None and clean_id in batch_context["paths_by_id"]:
+            path, planned = batch_context["paths_by_id"][clean_id], None
+        else:
+            path, planned = self._resolve_chapter_source(clean_id)
         if path is not None:
             try:
                 content = path.read_bytes().decode("utf-8")
@@ -118,15 +135,47 @@ class ChapterWorkBriefService:
                 "bytes": 0,
                 "modified_at": "",
             }
-        acceptance = self._acceptance(clean_id)
-        review = self._review(clean_id, current_revision)
-        revisions = RevisionStore(self.project_root, self.novel_id).list(
-            chapter_id=clean_id
+        acceptance = self._acceptance(
+            clean_id,
+            surface=batch_context["acceptance_surface"] if batch_context else None,
+            heads_by_id=batch_context["acceptance_heads"] if batch_context else None,
+            impacts_by_id=batch_context["acceptance_impacts"] if batch_context else None,
         )
+        review_store = (
+            batch_context["review_store"]
+            if batch_context is not None
+            else ReviewStore(self.project_root, self.novel_id)
+        )
+        review = self._review(clean_id, current_revision, store=review_store)
+        revision_store = (
+            batch_context["revision_store"]
+            if batch_context is not None
+            else RevisionStore(self.project_root, self.novel_id)
+        )
+        revisions = revision_store.list(chapter_id=clean_id)
         latest_revision = self._latest_revision(revisions)
-        tasks = self._tasks(clean_id)
-        target = self._target(clean_id, writing_units)
-        foreshadowing = self._foreshadowing(clean_id)
+        task_store = (
+            batch_context["task_store"]
+            if batch_context is not None
+            else TaskStore(self.project_root, self.novel_id)
+        )
+        tasks = self._tasks(clean_id, store=task_store)
+        target = self._target(
+            clean_id,
+            writing_units,
+            default_target_units=batch_context["default_target_units"]
+            if batch_context is not None
+            else None,
+            outline_nodes_by_id=batch_context["outline_nodes_by_id"]
+            if batch_context is not None
+            else None,
+        )
+        foreshadowing = self._foreshadowing(
+            clean_id,
+            preloaded=batch_context["foreshadowing_preloaded"]
+            if batch_context is not None
+            else None,
+        )
         recent_edits = self._recent_edits(
             chapter_id=clean_id,
             document_id=document_id,
@@ -152,6 +201,47 @@ class ChapterWorkBriefService:
             "foreshadowing": foreshadowing,
         }
 
+    def _build_batch_context(self, paths_by_id: dict[str, Path]) -> dict[str, Any]:
+        """Preload project-level state once so list() stays O(N) on 500+ chapter novels."""
+        surface = ManuscriptAcceptanceService(
+            self.project_root, self.novel_id
+        ).inspect()
+        heads_by_id = {
+            str(item.get("chapter_id") or ""): item
+            for item in surface.get("chapters", [])
+            if isinstance(item, dict) and item.get("chapter_id")
+        }
+        impacts_by_id: dict[str, list[dict[str, Any]]] = {}
+        for item in surface.get("impacts", []):
+            if isinstance(item, Mapping):
+                source_ch = str(item.get("source_chapter") or "")
+                if source_ch:
+                    impacts_by_id.setdefault(source_ch, []).append(dict(item))
+        config = self._yaml_mapping(self.project_root / "novel_config.yaml")
+        targets = normalize_writing_targets(config.get("writing_targets"))
+        structure = build_outline_structure(
+            self.novel_root,
+            writing_targets=targets,
+        )
+        outline_nodes_by_id: dict[str, dict[str, Any]] = {}
+        for node in self._outline_nodes(structure.get("roots")):
+            if node.get("kind") == "chapter":
+                cid = str(node.get("id") or "")
+                if cid and cid not in outline_nodes_by_id:
+                    outline_nodes_by_id[cid] = node
+        return {
+            "paths_by_id": paths_by_id,
+            "acceptance_surface": surface,
+            "acceptance_heads": heads_by_id,
+            "acceptance_impacts": impacts_by_id,
+            "default_target_units": int(targets["chapter_words"]),
+            "outline_nodes_by_id": outline_nodes_by_id,
+            "foreshadowing_preloaded": self._load_foreshadowing_items(),
+            "review_store": ReviewStore(self.project_root, self.novel_id),
+            "revision_store": RevisionStore(self.project_root, self.novel_id),
+            "task_store": TaskStore(self.project_root, self.novel_id),
+        }
+
     def list(
         self,
         *,
@@ -175,14 +265,20 @@ class ChapterWorkBriefService:
                 code="DUPLICATE_CHAPTER_ID",
             )
         chapter_ids = sorted(by_id, key=self._chapter_number)
+        batch_context = (
+            self._build_batch_context({cid: items[0] for cid, items in by_id.items()})
+            if chapter_ids
+            else None
+        )
         return {
             "schema_version": "openwrite.chapter-work-surface.v1",
             "novel_id": self.novel_id,
             "chapters": [
-                self.get(
+                self._get_brief(
                     chapter_id,
                     document_id=(document_ids or {}).get(chapter_id),
                     recent_limit=recent_limit,
+                    batch_context=batch_context,
                 )
                 for chapter_id in chapter_ids
             ],
@@ -263,18 +359,29 @@ class ChapterWorkBriefService:
             )
         return path
 
-    def _acceptance(self, chapter_id: str) -> dict[str, Any]:
-        surface = ManuscriptAcceptanceService(
-            self.project_root, self.novel_id
-        ).inspect()
-        head = next(
-            (
-                item
-                for item in surface.get("chapters", [])
-                if item.get("chapter_id") == chapter_id
-            ),
-            None,
-        )
+    def _acceptance(
+        self,
+        chapter_id: str,
+        *,
+        surface: Mapping[str, Any] | None = None,
+        heads_by_id: Mapping[str, dict[str, Any]] | None = None,
+        impacts_by_id: Mapping[str, list[dict[str, Any]]] | None = None,
+    ) -> dict[str, Any]:
+        if heads_by_id is not None:
+            head = heads_by_id.get(chapter_id)
+        else:
+            if surface is None:
+                surface = ManuscriptAcceptanceService(
+                    self.project_root, self.novel_id
+                ).inspect()
+            head = next(
+                (
+                    item
+                    for item in surface.get("chapters", [])
+                    if item.get("chapter_id") == chapter_id
+                ),
+                None,
+            )
         if not isinstance(head, dict):
             return {
                 "status": "baseline_required",
@@ -287,12 +394,15 @@ class ChapterWorkBriefService:
                 "updated_at": "",
                 "impacts": [],
             }
-        impacts = [
-            dict(item)
-            for item in surface.get("impacts", [])
-            if isinstance(item, Mapping)
-            and str(item.get("source_chapter") or "") == chapter_id
-        ]
+        if impacts_by_id is not None:
+            impacts = [dict(item) for item in impacts_by_id.get(chapter_id, ())]
+        else:
+            impacts = [
+                dict(item)
+                for item in (surface or {}).get("impacts", [])
+                if isinstance(item, Mapping)
+                and str(item.get("source_chapter") or "") == chapter_id
+            ]
         status = str(head.get("status") or "baseline_required")
         if status == "current" and any(
             str(item.get("status") or "") == "needs_review" for item in impacts
@@ -310,8 +420,14 @@ class ChapterWorkBriefService:
             "impacts": impacts,
         }
 
-    def _review(self, chapter_id: str, current_revision: str) -> dict[str, Any]:
-        store = ReviewStore(self.project_root, self.novel_id)
+    def _review(
+        self,
+        chapter_id: str,
+        current_revision: str,
+        *,
+        store: ReviewStore | None = None,
+    ) -> dict[str, Any]:
+        store = store or ReviewStore(self.project_root, self.novel_id)
         revisioned = store.load_revisioned(chapter_id)
         if revisioned is None:
             return {
@@ -469,14 +585,20 @@ class ChapterWorkBriefService:
             "applied_at": str(item.get("applied_at") or ""),
         }
 
-    def _tasks(self, chapter_id: str) -> list[dict[str, Any]]:
+    def _tasks(
+        self,
+        chapter_id: str,
+        *,
+        store: TaskStore | None = None,
+    ) -> list[dict[str, Any]]:
         related: list[dict[str, Any]] = []
         # Filter inside the store: `list` sorts by created_at descending and caps
         # at `limit` before the caller sees anything, so taking the newest 500
         # and filtering here silently dropped this chapter's tasks on any book
         # with more than 500 tasks - a running review task vanished from the work
         # surface.
-        for task in TaskStore(self.project_root, self.novel_id).list(
+        task_store = store or TaskStore(self.project_root, self.novel_id)
+        for task in task_store.list(
             limit=500, chapter_id=chapter_id
         ):
             related.append(
@@ -496,7 +618,30 @@ class ChapterWorkBriefService:
             )
         return related
 
-    def _target(self, chapter_id: str, actual_units: int) -> dict[str, Any]:
+    def _target(
+        self,
+        chapter_id: str,
+        actual_units: int,
+        *,
+        default_target_units: int | None = None,
+        outline_nodes_by_id: Mapping[str, dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        if default_target_units is not None and outline_nodes_by_id is not None:
+            target_units = default_target_units
+            source = "project_default"
+            node = outline_nodes_by_id.get(chapter_id)
+            if node is not None:
+                target_units = max(1, int(node.get("chapter_target_words") or target_units))
+                content = str(node.get("content") or "")
+                if EXPLICIT_TARGET_RE.search(content):
+                    source = "outline"
+            return {
+                "writing_units": target_units,
+                "source": source,
+                "actual_units": actual_units,
+                "remaining_units": max(0, target_units - actual_units),
+                "progress": actual_units / target_units if target_units else 0.0,
+            }
         config = self._yaml_mapping(self.project_root / "novel_config.yaml")
         targets = normalize_writing_targets(config.get("writing_targets"))
         target_units = int(targets["chapter_words"])
@@ -534,27 +679,42 @@ class ChapterWorkBriefService:
             result.extend(cls._outline_nodes(raw.get("children")))
         return result
 
-    def _foreshadowing(self, chapter_id: str) -> dict[str, Any]:
-        result: dict[str, Any] = {name: [] for name in self.FORESHADOW_CATEGORIES}
+    def _load_foreshadowing_items(self) -> tuple[str, list[dict[str, Any]]]:
         dag_path = self.novel_root / "data" / "foreshadowing" / "dag.yaml"
         if not dag_path.is_file():
-            return {**result, "source_revision": "", "counts": self._counts(result)}
+            return "", []
         try:
             raw_bytes = dag_path.read_bytes()
             payload = yaml.safe_load(raw_bytes.decode("utf-8")) or {}
         except (OSError, UnicodeError, yaml.YAMLError):
-            return {**result, "source_revision": "", "counts": self._counts(result)}
+            return "", []
         if not isinstance(payload, Mapping):
-            return {**result, "source_revision": "", "counts": self._counts(result)}
+            return "", []
         graph_revision = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
         statuses = payload.get("status") if isinstance(payload.get("status"), Mapping) else {}
+        items: list[dict[str, Any]] = []
         for key, raw in self._foreshadow_nodes(payload.get("nodes")):
             status = str(statuses.get(key) or raw.get("status") or "").strip()
             if status.casefold() in self._CLOSED_FORESHADOW_STATUSES:
                 continue
-            item = self._foreshadow_item(key, raw, status, graph_revision)
+            items.append(self._foreshadow_item(key, raw, status, graph_revision))
+        return graph_revision, items
+
+    def _foreshadowing(
+        self,
+        chapter_id: str,
+        *,
+        preloaded: tuple[str, list[dict[str, Any]]] | None = None,
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = {name: [] for name in self.FORESHADOW_CATEGORIES}
+        graph_revision, items = (
+            preloaded if preloaded is not None else self._load_foreshadowing_items()
+        )
+        if not graph_revision and not items:
+            return {**result, "source_revision": "", "counts": self._counts(result)}
+        for item in items:
             category = self._foreshadow_category(chapter_id, item)
-            result[category].append(item)
+            result[category].append(dict(item))
         for name in self.FORESHADOW_CATEGORIES:
             result[name].sort(key=lambda item: (-int(item["weight"]), item["id"]))
         return {

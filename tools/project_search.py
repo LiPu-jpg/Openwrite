@@ -33,7 +33,7 @@ from tools.library_catalog import (
     scope_for_path,
 )
 
-MAX_INDEXED_BYTES = 2 * 1024 * 1024
+MAX_INDEXED_BYTES = 8 * 1024 * 1024
 MAX_QUERY_CHARS = 200
 LIGHTRAG_MODES = {"local", "global", "hybrid", "naive", "mix"}
 # Bump whenever the indexed representation changes. The version participates
@@ -855,7 +855,7 @@ class ProjectSearchIndex:
                 "engine": "none",
                 "warning": "",
             }
-        limit = min(50, max(1, int(limit)))
+        limit = min(200, max(1, int(limit)))
         documents = self._documents()
         literal_results = self._literal_results(
             documents,

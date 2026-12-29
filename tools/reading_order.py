@@ -62,7 +62,11 @@ class ReadingOrderService:
             self.novel_root / "data" / "workflows" / "reading_order_identities.json"
         )
 
-    def surface(self) -> dict[str, Any]:
+    def surface(
+        self,
+        *,
+        manuscript_acceptance: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Return every real/missing document without chapter-id deduplication."""
         outline_text = self._read_outline()
         outline_structure = (
@@ -92,12 +96,14 @@ class ReadingOrderService:
                 outline_text,
                 disk_documents,
                 [*disk_issues, *identity_issues],
+                manuscript_acceptance=manuscript_acceptance,
             )
         return self._outline_surface(
             outline_text or "",
             outline_structure,
             disk_documents,
             [*disk_issues, *identity_issues],
+            manuscript_acceptance=manuscript_acceptance,
         )
 
     def packet(
@@ -320,6 +326,8 @@ class ReadingOrderService:
         structure: dict[str, Any],
         disk_documents: list[dict[str, Any]],
         initial_issues: list[dict[str, Any]],
+        *,
+        manuscript_acceptance: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         issues = list(initial_issues)
         volumes, outline_documents = self._outline_documents(structure)
@@ -439,6 +447,7 @@ class ReadingOrderService:
             volumes=volumes,
             documents=ordered,
             issues=issues,
+            manuscript_acceptance=manuscript_acceptance,
         )
 
     def _legacy_surface(
@@ -446,6 +455,8 @@ class ReadingOrderService:
         outline_text: str | None,
         disk_documents: list[dict[str, Any]],
         initial_issues: list[dict[str, Any]],
+        *,
+        manuscript_acceptance: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         issues = list(initial_issues)
         by_chapter: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -504,6 +515,7 @@ class ReadingOrderService:
             volumes=volumes,
             documents=ordered,
             issues=issues,
+            manuscript_acceptance=manuscript_acceptance,
         )
 
     def _finalize_surface(
@@ -514,6 +526,7 @@ class ReadingOrderService:
         volumes: list[dict[str, Any]],
         documents: list[dict[str, Any]],
         issues: list[dict[str, Any]],
+        manuscript_acceptance: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         present = {str(item["chapter_id"]) for item in documents if item["status"] != "missing"}
         missing = {
@@ -527,13 +540,16 @@ class ReadingOrderService:
             if numbers
             else set()
         )
-        from tools.manuscript_acceptance import ManuscriptAcceptanceService
+        if manuscript_acceptance is None:
+            from tools.manuscript_acceptance import ManuscriptAcceptanceService
+
+            manuscript_acceptance = ManuscriptAcceptanceService(
+                self.project_root, self.novel_id
+            ).inspect()
 
         inferred.update(
             item["chapter_id"]
-            for item in ManuscriptAcceptanceService(self.project_root, self.novel_id).inspect()[
-                "chapters"
-            ]
+            for item in manuscript_acceptance.get("chapters", [])
             if item["status"] == "missing"
         )
         for chapter_id in sorted(inferred - missing, key=self._chapter_number):
@@ -562,10 +578,11 @@ class ReadingOrderService:
                 documents[index + 1]["occurrence_id"] if index + 1 < len(documents) else ""
             )
 
+        members_by_volume: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for item in documents:
+            members_by_volume[str(item["volume"]["volume_id"])].append(item)
         for volume in volumes:
-            members = [
-                item for item in documents if item["volume"]["volume_id"] == volume["volume_id"]
-            ]
+            members = members_by_volume.get(str(volume["volume_id"]), ())
             volume["document_ids"] = [item["document_id"] for item in members]
             volume["occurrence_ids"] = [item["occurrence_id"] for item in members]
 

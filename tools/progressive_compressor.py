@@ -201,6 +201,8 @@ class ProgressiveCompressor:
         novel_id: str,
         recent_text_min: int = RECENT_TEXT_MIN,
         recent_text_max: int = RECENT_TEXT_MAX,
+        *,
+        create_dirs: bool = True,
     ):
         self.project_dir = Path(project_dir).resolve()
         self.novel_id = novel_id
@@ -208,7 +210,8 @@ class ProgressiveCompressor:
         self.recent_text_max = recent_text_max
         self.base_dir = self.project_dir / "data" / "novels" / novel_id
         self.compression_dir = self.base_dir / "data" / "compressed"
-        self.compression_dir.mkdir(parents=True, exist_ok=True)
+        if create_dirs:
+            self.compression_dir.mkdir(parents=True, exist_ok=True)
 
     # ── 节级压缩 ──────────────────────────────────────────────────
 
@@ -286,14 +289,17 @@ class ProgressiveCompressor:
 
         scored.sort(key=lambda x: x[0], reverse=True)
 
-        # 按原始顺序选取段落直到达到目标长度
+        # 按原始顺序选取段落直到达到目标长度；计入段落间换行符，避免末尾高分段落被二次截断
         selected_indices = set()
         total = 0
-        for score, idx, para in scored:
-            if total + len(para) > target_chars and selected_indices:
-                break
+        for _score, idx, para in scored:
+            sep = 1 if selected_indices else 0
+            if total + sep + len(para) > target_chars and selected_indices:
+                continue
             selected_indices.add(idx)
-            total += len(para)
+            total += sep + len(para)
+            if total >= target_chars:
+                break
 
         result_parts = [paragraphs[i] for i in sorted(selected_indices)]
         result = "\n".join(result_parts)

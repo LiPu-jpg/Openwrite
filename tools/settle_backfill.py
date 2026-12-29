@@ -461,9 +461,13 @@ def run(
                 break
             title, content = _load_chapter(path)
             try:
-                truth = truth_manager.load_truth_files()
+                truth = truth_manager.load_context_truth_files(
+                    chapter_id,
+                    recent_window=6,
+                    max_chars_per_doc=850,
+                )
                 truth_context = "\n".join(
-                    _clean_text(part, 600)
+                    _clean_text(part, 900)
                     for part in (
                         getattr(truth, "current_state", "") or "",
                         getattr(truth, "ledger", "") or "",

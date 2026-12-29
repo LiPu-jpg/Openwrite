@@ -85,6 +85,7 @@ class ChapterMemoryStore:
         self,
         chapter_id: str,
         acceptance_heads: dict[str, dict[str, Any]] | None = None,
+        manuscript_index: dict[str, list[Path]] | None = None,
     ) -> dict[str, Any] | None:
         path = self.path_for(chapter_id)
         if not path.is_file():
@@ -101,7 +102,16 @@ class ChapterMemoryStore:
             logger.warning("Chapter memory %s is not a mapping", path.name)
             return {"freshness_status": "corrupt", "chapter_id": chapter_id}
         source_revision = str(data.get("source_revision") or "")
-        current_revision = self._manuscript_revision(chapter_id)
+        head = acceptance_heads.get(chapter_id) if acceptance_heads is not None else None
+        # Reuse the revision already hashed by ManuscriptAcceptanceService.inspect()
+        # during bulk sweeps so loading N chapters never re-walks and re-hashes all
+        # N manuscript files on disk.
+        if isinstance(head, dict) and str(head.get("current_revision") or ""):
+            current_revision = str(head.get("current_revision") or "")
+        else:
+            current_revision = self._manuscript_revision(
+                chapter_id, manuscript_index=manuscript_index
+            )
         if source_revision and current_revision and source_revision == current_revision:
             freshness = "current"
         elif source_revision and current_revision:
@@ -112,10 +122,7 @@ class ChapterMemoryStore:
         # chapter acceptance is replaying downstream facts. The acceptance
         # head is the causal gate for summaries used in later prompts.
         try:
-            head = None
-            if (acceptance_heads is not None):
-                head = acceptance_heads.get(chapter_id)
-            else:
+            if acceptance_heads is None:
                 inspection = self._inspect_acceptance()
                 head = inspection.get(chapter_id)
             if isinstance(head, dict) and (
@@ -137,9 +144,10 @@ class ChapterMemoryStore:
         records: list[dict[str, Any]] = []
         if not self.memory_dir.exists():
             return records
-        # One acceptance inspect for the whole sweep: `load()` would otherwise run
-        # one per chapter, which is O(n^2) in the chapter count.
+        # One acceptance inspect + one manuscript index for the whole sweep:
+        # `load()` would otherwise run O(n^2) rglob + file hashes in the chapter count.
         heads = self._inspect_acceptance()
+        manuscript_index = self._build_manuscript_index()
         for path in self.memory_dir.glob("ch_*.yaml"):
             # A stray name (`ch_old.yaml`, a hand-renamed file) must be skipped,
             # not fatal: `load()` raises for anything that is not `ch_<digits>`,
@@ -149,7 +157,7 @@ class ChapterMemoryStore:
             number = self._chapter_number(path.stem)
             if target and number >= target:
                 continue
-            record = self.load(path.stem, heads)
+            record = self.load(path.stem, heads, manuscript_index)
             if record and record.get("freshness_status") == "current":
                 records.append(record)
         return sorted(
@@ -158,10 +166,30 @@ class ChapterMemoryStore:
         )
 
     def render_context(self, chapter_id: str, *, max_chars: int = 4000) -> str:
-        records = self.list_before(chapter_id)
+        if not self.memory_dir.exists():
+            return ""
+        target = self._chapter_number(chapter_id)
+        candidates: list[tuple[int, str]] = []
+        for path in self.memory_dir.glob("ch_*.yaml"):
+            if not re.fullmatch(r"ch_\d+", path.stem):
+                continue
+            number = self._chapter_number(path.stem)
+            if target and number >= target:
+                continue
+            candidates.append((number, path.stem))
+        if not candidates:
+            return ""
+        # Walk newest-first and stop as soon as `max_chars` is full so a
+        # 1,000-chapter novel only parses ~20 YAML records instead of all 1,000.
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        heads = self._inspect_acceptance()
+        manuscript_index = self._build_manuscript_index()
         selected: list[str] = []
         used = 0
-        for record in reversed(records):
+        for _number, cid in candidates:
+            record = self.load(cid, heads, manuscript_index)
+            if not record or record.get("freshness_status") != "current":
+                continue
             summary = str(record.get("summary") or "").strip()
             if not summary:
                 observations = str(record.get("observations") or "").strip()
@@ -187,10 +215,11 @@ class ChapterMemoryStore:
         if not self.memory_dir.exists():
             return totals
         heads = self._inspect_acceptance()
+        manuscript_index = self._build_manuscript_index()
         for path in self.memory_dir.glob("ch_*.yaml"):
             if not re.fullmatch(r"ch_\d+", path.stem):
                 continue
-            record = self.load(path.stem, heads) or {}
+            record = self.load(path.stem, heads, manuscript_index) or {}
             usage = record.get("token_usage", {})
             if not isinstance(usage, dict):
                 continue
@@ -209,7 +238,7 @@ class ChapterMemoryStore:
     def delete(self, chapter_id: str) -> None:
         self.path_for(chapter_id).unlink(missing_ok=True)
 
-    def _manuscript_revision(self, chapter_id: str) -> str:
+    def _build_manuscript_index(self) -> dict[str, list[Path]]:
         manuscript = (
             self.project_root
             / "data"
@@ -218,7 +247,32 @@ class ChapterMemoryStore:
             / "data"
             / "manuscript"
         )
-        matches = list(manuscript.rglob(f"{chapter_id}.md")) if manuscript.is_dir() else []
+        index: dict[str, list[Path]] = {}
+        if not manuscript.is_dir():
+            return index
+        for path in manuscript.rglob("ch_*.md"):
+            if path.is_file() and re.fullmatch(r"ch_\d+", path.stem):
+                index.setdefault(path.stem, []).append(path)
+        return index
+
+    def _manuscript_revision(
+        self,
+        chapter_id: str,
+        *,
+        manuscript_index: dict[str, list[Path]] | None = None,
+    ) -> str:
+        if manuscript_index is not None:
+            matches = manuscript_index.get(chapter_id, [])
+        else:
+            manuscript = (
+                self.project_root
+                / "data"
+                / "novels"
+                / self.novel_id
+                / "data"
+                / "manuscript"
+            )
+            matches = list(manuscript.rglob(f"{chapter_id}.md")) if manuscript.is_dir() else []
         if len(matches) != 1 or not matches[0].is_file():
             return ""
         try:

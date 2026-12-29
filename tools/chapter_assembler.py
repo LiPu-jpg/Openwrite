@@ -270,7 +270,7 @@ class ChapterAssemblerV2:
         ensure_runtime_fresh(self.project_root, self.novel_id)
         hierarchy = self._load_hierarchy()
         chapter = hierarchy.get_node(chapter_id)
-        truth = self.truth_manager.load_truth_files()
+        truth = self.truth_manager.load_context_truth_files(chapter_id)
 
         packet = ChapterAssemblyPacket(
             novel_id=self.novel_id,
@@ -701,7 +701,7 @@ class ChapterAssemblerV2:
         return documents
 
     def _load_protagonist_state(self, hierarchy: OutlineHierarchy, chapter_id: str) -> str:
-        truth = self.truth_manager.load_truth_files()
+        truth = self.truth_manager.load_context_truth_files(chapter_id)
         current_state = truth.current_state or ""
         if not current_state.strip():
             return ""
@@ -790,50 +790,102 @@ class ChapterAssemblerV2:
         return self._fit_text(text, min_chars=500, max_chars=1000)
 
     def _build_historical_arc_summaries(self, hierarchy: OutlineHierarchy, current_arc_id: str) -> List[ArcSummary]:
+        from tools.progressive_compressor import ProgressiveCompressor
+
         result: List[ArcSummary] = []
         current_index = next((i for i, a in enumerate(hierarchy.arcs) if a.node_id == current_arc_id), len(hierarchy.arcs))
+        compressor = ProgressiveCompressor(
+            self.project_root, self.novel_id, create_dirs=False
+        )
 
-        for i, arc in enumerate(hierarchy.arcs):
-            if i > current_index:
-                break
-            chapter_summaries = self._collect_chapter_summaries(
-                hierarchy,
-                [chapter.node_id for chapter in hierarchy.get_chapters_by_arc(arc.node_id)],
-            )
-            seed = "\n".join(
-                [
-                    f"篇标题：{arc.title}",
-                    f"篇梗概：{arc.summary}",
-                    f"章节推进：{chapter_summaries}",
-                ]
-            )
+        eligible_arcs = [
+            (i, arc) for i, arc in enumerate(hierarchy.arcs) if i <= current_index
+        ]
+        total_eligible = len(eligible_arcs)
+
+        for i, arc in eligible_arcs:
+            # Prefer persisted ArcCompression for completed historical arcs;
+            # otherwise use keyword/head-tail rule compression across ALL
+            # chapters of the arc rather than prefix-truncating away chapters 21+.
+            is_historical = i < current_index
+            is_distant = total_eligible - i > 4
+            arc_limit = 1000 if is_distant else 2000
+            cached_summary = ""
+            if is_historical:
+                cached = compressor._load_arc_compression(arc.node_id)
+                if cached and cached.merged_summary.strip():
+                    cached_summary = cached.merged_summary.strip()
+
+            if cached_summary:
+                summary = (
+                    compressor._rule_compress_text(cached_summary, arc_limit)
+                    if len(cached_summary) > arc_limit
+                    else cached_summary
+                )
+            else:
+                chapter_summaries = self._collect_chapter_summaries(
+                    hierarchy,
+                    [chapter.node_id for chapter in hierarchy.get_chapters_by_arc(arc.node_id)],
+                )
+                seed = "\n".join(
+                    [
+                        f"篇标题：{arc.title}",
+                        f"篇梗概：{arc.summary}",
+                        f"章节推进：{chapter_summaries}",
+                    ]
+                )
+                summary = (
+                    compressor._rule_compress_text(seed, arc_limit)
+                    if len(seed) > arc_limit
+                    else self._fit_text(seed, min_chars=1000, max_chars=arc_limit)
+                )
             result.append(
                 ArcSummary(
                     arc_id=arc.node_id,
                     title=arc.title,
-                    summary=self._fit_text(seed, min_chars=1000, max_chars=2000),
+                    summary=summary,
                 )
             )
         return result
 
     def _build_current_arc_section_summaries(self, hierarchy: OutlineHierarchy, chapter_id: str) -> List[SectionSummary]:
+        from tools.progressive_compressor import ProgressiveCompressor
+
         current_arc = hierarchy.get_parent_arc(chapter_id)
         if not current_arc:
             return []
 
         sections = [s for s in hierarchy.sections if s.parent_id == current_arc.node_id]
+        compressor = ProgressiveCompressor(
+            self.project_root, self.novel_id, create_dirs=False
+        )
+        target_idx = self._parse_chapter_index(chapter_id)
         result: List[SectionSummary] = []
 
         for sec in sections:
             sec_chapters = [ch for ch in hierarchy.chapters if ch.node_id in sec.children_ids]
-            sec_text = self._collect_chapter_summaries(hierarchy, sec.children_ids)
-            summary_seed = "\n".join(
-                [
-                    f"节标题：{sec.title}",
-                    f"节梗概：{sec.summary}",
-                    f"章节推进：{sec_text}",
-                ]
-            )
+            sec_indices = [self._parse_chapter_index(ch.node_id) for ch in sec_chapters]
+            is_completed_earlier = bool(sec_indices) and target_idx > 0 and max(sec_indices) < target_idx
+
+            cached_sec = compressor._load_section_compression(sec.node_id) if is_completed_earlier else None
+            if cached_sec and cached_sec.compressed_text.strip():
+                summary = cached_sec.compressed_text.strip()
+                if len(summary) > 1000:
+                    summary = compressor._rule_compress_text(summary, 1000)
+            else:
+                sec_text = self._collect_chapter_summaries(hierarchy, sec.children_ids)
+                summary_seed = "\n".join(
+                    [
+                        f"节标题：{sec.title}",
+                        f"节梗概：{sec.summary}",
+                        f"章节推进：{sec_text}",
+                    ]
+                )
+                summary = (
+                    compressor._rule_compress_text(summary_seed, 1000)
+                    if len(summary_seed) > 1000
+                    else self._fit_text(summary_seed, min_chars=500, max_chars=1000)
+                )
 
             involved_chars: List[str] = []
             involved_concepts: List[str] = []
@@ -845,7 +897,7 @@ class ChapterAssemblerV2:
                 SectionSummary(
                     section_id=sec.node_id,
                     title=sec.title,
-                    summary=self._fit_text(summary_seed, min_chars=500, max_chars=1000),
+                    summary=summary,
                     involved_characters=self._dedupe(involved_chars),
                     involved_concepts=self._dedupe(involved_concepts),
                 )
@@ -871,6 +923,7 @@ class ChapterAssemblerV2:
         )
         character_root = self.src_root / "characters"
         inferred: list[tuple[int, str]] = []
+        char_entries: list[tuple[Path, str, str]] = []
         for path in sorted(character_root.glob("*.md")):
             text = self._load_text(path)
             meta, body = parse_toml_front_matter(text)
@@ -879,22 +932,39 @@ class ChapterAssemblerV2:
                 if line.startswith("# "):
                     heading = line[2:].strip()
                     break
+            display_name = str(meta.get("name") or heading or path.stem).strip()
+            char_entries.append((path, text, display_name))
             positions = [
                 chapter_text.find(identifier)
                 for identifier in shared_document_lookup_keys(path, content=text)
                 if identifier and identifier in chapter_text
             ]
             if positions:
-                inferred.append(
-                    (
-                        min(positions),
-                        str(meta.get("name") or heading or path.stem).strip(),
-                    )
-                )
-        return self._dedupe(
+                inferred.append((min(positions), display_name))
+        matched = self._dedupe(
             list(chapter.involved_characters)
             + [name for _, name in sorted(inferred)]
         )
+        if matched:
+            return matched
+
+        # Fallback ONLY when the target chapter outline has no explicit or
+        # inferred characters: scan the tail of the immediately preceding
+        # chapter so mid-scene continuity characters are not silently dropped.
+        prev_tail = self._load_previous_chapter_content(chapter_id)[-1500:]
+        if not prev_tail:
+            return matched
+        prev_inferred: list[tuple[int, str]] = []
+        for path, text, display_name in char_entries:
+            positions = [
+                prev_tail.rfind(identifier)
+                for identifier in shared_document_lookup_keys(path, content=text)
+                if identifier and identifier in prev_tail
+            ]
+            if positions:
+                prev_inferred.append((max(positions), display_name))
+        prev_inferred.sort(key=lambda item: item[0], reverse=True)
+        return self._dedupe([name for _, name in prev_inferred])[:5]
 
     def _collect_relevant_concepts(self, hierarchy: OutlineHierarchy, chapter_id: str) -> List[str]:
         chapter = hierarchy.get_node(chapter_id)

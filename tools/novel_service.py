@@ -603,7 +603,9 @@ class NovelApplicationService:
             number = int(target.split("_")[-1])
             payload = build_writer_payload(
                 context=generation,
-                truth=TruthFilesManager(self.project_root, self.novel_id).load_truth_files(),
+                truth=TruthFilesManager(self.project_root, self.novel_id).load_context_truth_files(
+                    target
+                ),
                 packet=packet,
                 guidance=guidance,
                 target_words=target_policy["target_words"],

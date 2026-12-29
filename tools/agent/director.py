@@ -72,7 +72,7 @@ class MultiAgentDirector:
         generation_context = ContextBuilder(
             Path(self.ctx.project_root), self.novel_id
         ).build_generation_context(chapter_id)
-        truth = self.truth_manager.load_truth_files()
+        truth = self.truth_manager.load_context_truth_files(chapter_id)
         writing_context = build_writer_payload(
             context=generation_context,
             truth=truth,

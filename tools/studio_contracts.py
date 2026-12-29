@@ -18,8 +18,8 @@ REQUIRED_STATIC_ASSETS = (
     "js/core.js",
     "js/markdown-editor.js",
 )
-MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
-MAX_ASSET_PACKAGE_REQUEST_BYTES = 35 * 1024 * 1024
+MAX_DOCUMENT_BYTES = 8 * 1024 * 1024
+MAX_ASSET_PACKAGE_REQUEST_BYTES = 64 * 1024 * 1024
 WRITE_HEADER = "X-OpenWrite-Studio"
 
 # Space-separated origins allowed to embed Studio (e.g. "http://127.0.0.1:3080").

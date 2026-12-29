@@ -19,8 +19,8 @@ from tools.structured_assets import ASSET_KINDS, StructuredAssetService
 
 PACKAGE_FORMAT = "openwrite-asset-package"
 PACKAGE_VERSION = 1
-MAX_PACKAGE_FILES = 500
-MAX_UNCOMPRESSED_BYTES = 25 * 1024 * 1024
+MAX_PACKAGE_FILES = 2000
+MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
 
 
 class AssetPackageError(RuntimeError):

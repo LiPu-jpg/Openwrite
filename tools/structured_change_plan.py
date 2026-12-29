@@ -19,7 +19,7 @@ from tools.revision_service import RevisionService
 
 SCHEMA_VERSION = 1
 TOKEN_PATTERN = re.compile(r"[a-f0-9]{24}")
-MAX_CONTENT_BYTES = 4 * 1024 * 1024
+MAX_CONTENT_BYTES = 8 * 1024 * 1024
 ALLOWED_KINDS = {"outline", "asset", "focus", "foreshadowing", "writing_targets"}
 
 

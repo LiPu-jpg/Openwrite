@@ -21,8 +21,8 @@ logger = logging.getLogger("tools.character_state_index")
 SCHEMA_VERSION = 1
 DEFAULT_FIELD = "综合状态"
 DEFAULT_LOOKBACK = 50
-MAX_LOOKBACK = 500
-MAX_SOURCE_BYTES = 2 * 1024 * 1024
+MAX_LOOKBACK = 2000
+MAX_SOURCE_BYTES = 8 * 1024 * 1024
 
 NUMBER_TOKEN = r"[零〇一二三四五六七八九十百千万两\d]+"
 CHAPTER_TOKEN_RE = re.compile(
