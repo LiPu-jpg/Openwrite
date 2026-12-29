@@ -27,13 +27,6 @@ export declare function renderStatusCompact(value: unknown): TextBlock;
  * sections into chapter ranges while keeping recent & planned chapters full.
  */
 export declare function renderOutlineCompact(value: unknown): TextBlock;
-/**
- * `novel_context_preview`: Studio's `/api/context?include_agent_payload=true`
- * repeats the same ~25 KB assembled context across `markdown`, `agent_payload`,
- * `writer_messages`, `review_payload`, and `document_inventory` (276 KB total).
- * Keep ONE canonical copy (`agent_payload` or `markdown`) plus budget/manifest/
- * excluded_documents/characters so the full context fits inline with zero spill.
- */
 export declare function renderContextPreviewCompact(value: unknown): TextBlock;
 /**
  * `novel_reading_order`: Strip redundant hashes/metadata per chapter at 100+

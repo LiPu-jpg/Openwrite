@@ -107,21 +107,65 @@ test('500k-word large-novel tool renders stay well under DSH 0.4.0 spill budget 
   assert.equal(outlineParsed.revision, 'rev_outline_120')
   assert.equal(outlineParsed.recommendation.chapter_id, 'ch_116')
 
-  // 3. novel_context_preview deduplicates 250 KB copies down to <30 KB while keeping agent_payload
+  // 3. novel_context_preview deduplicates 250 KB copies down to <28 KB while
+  // preserving structured agent_payload (active characters, recent relations,
+  // foreshadowing, dynamic states) and manifest compression/budget metadata.
   const payload = '上下文正文'.repeat(3000)
+  const structuredAgentPayload = {
+    target_words: 4000,
+    author_intent: '写实冷峻的两晋历史穿越长篇。',
+    creative_focus: '聚焦永和八年北岸议约。',
+    chapter_goals: ['敲定北岸粮道条约'],
+    chapter_payoffs: ['fs_xiean'],
+    outline: '第108章北岸议约大纲。'.repeat(40),
+    active_characters: [
+      { name: '刘乘', description: '淮北南渡流民领袖，京口江防中坚。'.repeat(20) },
+      { name: '谢安', description: '江左名士，京口赏识刘乘并作保北岸条约。' },
+      { name: '郗超', description: '高平郗氏谋士，共议北岸防务。' },
+    ],
+    foreshadowing_summary: '- [fs_xiean] 谢安石记下刘乘的淮北军势条陈，将在永和八年北岸条约签押时亲自作保',
+    character_states: '【刘乘】\n- 职位：京口北固山营都督（ch_107，正文）',
+    relationships: '### ch_001\n旧关系记录。'.repeat(600) + '\n### ch_107\n刘乘 -> 谢安石：北岸签押亲自作保；刘乘 -> 郗超：共议江防。',
+    current_state: '### ch_001\n旧世界状态。'.repeat(600) + '\n### ch_107\n永和八年春深，北固山条约拟定。',
+    ledger: '### ch_001\n旧账本。'.repeat(500) + '\n### ch_107\n旧户籍底册与军需账册齐备。',
+    recent_chapters: '前文旧段落。'.repeat(500) + '第107章尾段：条约副本已压在镇纸之下。',
+    chapter_summaries: '- ch_001：渡淮。\n'.repeat(300) + '- ch_107《条约》：拟定北岸条约。',
+    semantic_references: '远程语义召回片段：永和五年淮河旧案。',
+    style_profile: '克制凝练的历史白描风格。',
+  }
   const bigCtx = {
     chapter_id: 'ch_108', target_words: 4000,
-    markdown: payload, agent_payload: payload, writer_messages: [{ role: 'user', content: payload }],
-    review_payload: payload, document_inventory: Array.from({ length: 120 }, (_, i) => ({ path: `ch_${i}.md`, snippet: 'x'.repeat(400) })),
-    manifest: { items: [{ section: 'continuity', tokens: 12000, sources: [{ path: 'ch_107.md', text: 'y'.repeat(5000) }] }] },
+    markdown: payload, agent_payload: structuredAgentPayload,
+    writer_messages: [{ role: 'user', content: payload }],
+    review_payload: payload,
+    packet: { raw: payload },
+    document_inventory: Array.from({ length: 120 }, (_, i) => ({ path: `ch_${i}.md`, snippet: 'x'.repeat(400) })),
+    manifest: {
+      strategy: 'hierarchical-provenance-v1',
+      estimated_tokens: 32597,
+      request_budget: { available: true, input_budget_tokens: 48000, reserved_output_tokens: 8192 },
+      compression: { strategy: 'budget-tiered-v1', applied: false, level: 0, planned_level: 0, usage_ratio: 0.62 },
+      generation_budget: { applied: true, level: 1, planned_level: 1, actions: ['L1: 压缩较旧章节记忆'] },
+      items: [{ section: 'continuity_documents', level: 3, estimated_tokens: 12423, characters: 13495, status: 'selected', protected: true, sources: [{ path: 'data/world/', text: 'y'.repeat(5000) }] }],
+    },
     characters: [{ id: 'c1', name: '刘乘', tier: 'protagonist', summary: '主角' }],
   }
   const ctxText = byName('novel_context_preview').output.render({}, bigCtx)[0].text
-  assert.ok(Buffer.byteLength(ctxText, 'utf8') < 30_000, `novel_context_preview rendered ${Buffer.byteLength(ctxText, 'utf8')} bytes`)
+  assert.ok(Buffer.byteLength(ctxText, 'utf8') <= 28_000, `novel_context_preview rendered ${Buffer.byteLength(ctxText, 'utf8')} bytes`)
   const ctxParsed = JSON.parse(ctxText)
   assert.equal(ctxParsed.chapter_id, 'ch_108')
-  assert.ok(typeof ctxParsed.agent_payload === 'string' && ctxParsed.agent_payload.length > 1000)
+  assert.equal(typeof ctxParsed.agent_payload, 'object')
+  assert.equal(ctxParsed.manifest.request_budget.input_budget_tokens, 48000)
+  assert.equal(ctxParsed.manifest.compression.level, 0)
+  assert.equal(ctxParsed.manifest.generation_budget.level, 1)
+  assert.equal(ctxParsed.manifest.items[0].characters, 13495)
+  assert.equal(ctxParsed.agent_payload.active_characters.length, 3)
+  assert.ok(ctxParsed.agent_payload.foreshadowing_summary.includes('fs_xiean'))
+  assert.ok(ctxParsed.agent_payload.character_states.includes('京口北固山营都督'))
+  assert.ok(ctxParsed.agent_payload.relationships.includes('北岸签押亲自作保'))
+  assert.ok(ctxParsed.agent_payload.recent_chapters.includes('条约副本已压在镇纸之下'))
   assert.equal('writer_messages' in ctxParsed, false)
+  assert.equal('packet' in ctxParsed, false)
 
   // 4. novel_reading_order with 120 chapters stays under 30 KB & preserves revision
   const bigOrder = {

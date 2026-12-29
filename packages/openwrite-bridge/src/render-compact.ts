@@ -232,9 +232,120 @@ export function renderOutlineCompact(value: unknown): TextBlock {
  * `novel_context_preview`: Studio's `/api/context?include_agent_payload=true`
  * repeats the same ~25 KB assembled context across `markdown`, `agent_payload`,
  * `writer_messages`, `review_payload`, and `document_inventory` (276 KB total).
- * Keep ONE canonical copy (`agent_payload` or `markdown`) plus budget/manifest/
- * excluded_documents/characters so the full context fits inline with zero spill.
+ * Keep ONE canonical copy (`agent_payload` or `markdown`) plus compression
+ * budgets/manifest/excluded_documents/characters so the full context fits
+ * inline with zero spill — and when `agent_payload` is a structured object,
+ * compact long append-only fields by recent tail rather than slicing JSON in
+ * half so active characters, dynamic states, recent relationships, and
+ * foreshadowing always stay intact and machine-readable.
  */
+function compactCompressionSummary(raw: unknown): RecordObj | undefined {
+  if (!isRecord(raw)) return undefined
+  const out: RecordObj = {}
+  for (const key of [
+    'strategy',
+    'applied',
+    'level',
+    'planned_level',
+    'context_window_tokens',
+    'budget_tokens',
+    'target_tokens',
+    'usage_ratio',
+    'original_estimated_tokens',
+    'final_estimated_tokens',
+    'within_budget',
+    'protected_items',
+    'truncated_documents',
+    'dropped_documents',
+    'actions',
+  ]) {
+    if (raw[key] !== undefined) out[key] = raw[key]
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+function compactAgentPayloadObject(raw: RecordObj, scale = 1): RecordObj {
+  const cap = (bytes: number): number => Math.max(400, Math.floor(bytes * scale))
+  const out: RecordObj = {}
+  const truncatedFields: RecordObj = {}
+
+  const copyHead = (key: string, maxBytes: number): void => {
+    const val = text(raw[key])
+    if (val === '') return
+    if (byteSize(val) <= maxBytes) {
+      out[key] = val
+      return
+    }
+    out[key] = headTailByBytes(val, Math.floor(maxBytes * 0.72), Math.floor(maxBytes * 0.28))
+    truncatedFields[key] = { original_chars: val.length, mode: 'head_tail' }
+  }
+
+  const copyTail = (key: string, maxBytes: number): void => {
+    const val = text(raw[key])
+    if (val === '') return
+    const res = tailTextByBytes(val, maxBytes)
+    out[key] = res.text
+    if (res.truncated) truncatedFields[key] = { original_chars: res.originalChars, mode: 'tail' }
+  }
+
+  // Always preserve compact author controls, chapter requirements, and payoff IDs intact
+  for (const key of [
+    'target_words',
+    'chapter_goals',
+    'chapter_promise',
+    'chapter_payoffs',
+    'chapter_functions',
+    'chapter_beats',
+    'chapter_hooks',
+    'emotion_arc',
+    'dramatic_context',
+    'scene_context',
+  ]) {
+    if (raw[key] !== undefined && raw[key] !== '' && !(Array.isArray(raw[key]) && raw[key].length === 0)) {
+      out[key] = raw[key]
+    }
+  }
+
+  copyHead('author_intent', cap(1_200))
+  copyHead('creative_focus', cap(1_200))
+  copyHead('outline', cap(2_200))
+
+  // Preserve active character profiles (人物设定) as structured items
+  if (Array.isArray(raw['active_characters']) && raw['active_characters'].length > 0) {
+    const maxCharsPerCard = Math.max(220, Math.floor(480 * scale))
+    out['active_characters'] = raw['active_characters'].slice(0, 12).map(item => {
+      if (!isRecord(item)) return item
+      const desc = text(item['description'])
+      return {
+        ...item,
+        ...(desc !== '' ? { description: clipText(desc, maxCharsPerCard) } : {}),
+      }
+    })
+  }
+
+  // Preserve planted/pending foreshadowing (埋的伏笔) & inline character states (动态状态)
+  copyHead('foreshadowing_summary', cap(2_200))
+  if (raw['foreshadowing'] !== undefined && out['foreshadowing_summary'] === undefined) {
+    out['foreshadowing'] = raw['foreshadowing']
+  }
+  copyHead('character_states', cap(2_000))
+
+  // Keep most recent chapters' tail for relationships (近几章人物关系), truth state, prose & memory
+  copyTail('relationships', cap(2_200))
+  copyTail('current_state', cap(1_800))
+  copyTail('ledger', cap(1_400))
+  copyTail('recent_chapters', cap(2_400))
+  copyTail('chapter_summaries', cap(1_800))
+  copyHead('semantic_references', cap(1_400))
+  copyHead('style_profile', cap(1_400))
+  copyHead('external_context', cap(1_000))
+
+  if (Object.keys(truncatedFields).length > 0) {
+    out['_truncated_fields'] = truncatedFields
+  }
+  return out
+}
+
 export function renderContextPreviewCompact(value: unknown): TextBlock {
   const pretty = JSON.stringify(value, null, 2)
   if (!isRecord(value) || byteSize(pretty) <= INLINE_BUDGET_BYTES) {
@@ -244,15 +355,28 @@ export function renderContextPreviewCompact(value: unknown): TextBlock {
   const rawBytes = byteSize(pretty)
   const manifestRaw = isRecord(value['manifest']) ? value['manifest'] : null
   const compactManifest = manifestRaw === null ? undefined : {
-    ...(manifestRaw['budget'] !== undefined ? { budget: manifestRaw['budget'] } : {}),
+    ...(manifestRaw['strategy'] !== undefined ? { strategy: manifestRaw['strategy'] } : {}),
+    ...(manifestRaw['packet_revision'] !== undefined ? { packet_revision: manifestRaw['packet_revision'] } : {}),
     ...(manifestRaw['estimated_tokens'] !== undefined ? { estimated_tokens: manifestRaw['estimated_tokens'] } : {}),
+    ...(manifestRaw['request_budget'] !== undefined ? { request_budget: manifestRaw['request_budget'] } : {}),
+    ...(manifestRaw['budget'] !== undefined ? { budget: manifestRaw['budget'] } : {}),
+    ...(compactCompressionSummary(manifestRaw['compression']) !== undefined
+      ? { compression: compactCompressionSummary(manifestRaw['compression']) }
+      : {}),
+    ...(compactCompressionSummary(manifestRaw['generation_budget']) !== undefined
+      ? { generation_budget: compactCompressionSummary(manifestRaw['generation_budget']) }
+      : {}),
+    ...(manifestRaw['freshness'] !== undefined ? { freshness: manifestRaw['freshness'] } : {}),
     items: Array.isArray(manifestRaw['items'])
       ? manifestRaw['items'].map(it => {
           if (!isRecord(it)) return it
           return {
             section: it['section'],
-            tokens: it['tokens'] ?? it['estimated_tokens'],
-            chars: it['chars'],
+            ...(it['level'] !== undefined ? { level: it['level'] } : {}),
+            tokens: it['estimated_tokens'] ?? it['tokens'],
+            characters: it['characters'] ?? it['chars'],
+            ...(it['status'] !== undefined ? { status: it['status'] } : {}),
+            ...(text(it['compression_reason']) !== '' ? { compression_reason: it['compression_reason'] } : {}),
             protected: it['protected'],
             sources: Array.isArray(it['sources'])
               ? it['sources'].map(s => isRecord(s) ? (s['path'] ?? s['id'] ?? s['title']) : s)
@@ -269,19 +393,13 @@ export function renderContextPreviewCompact(value: unknown): TextBlock {
 
   const hasAgentPayload = value['agent_payload'] !== undefined && value['agent_payload'] !== null
   const primaryPayloadRaw = hasAgentPayload ? value['agent_payload'] : value['markdown']
-  const primaryText = typeof primaryPayloadRaw === 'string'
-    ? primaryPayloadRaw
-    : primaryPayloadRaw === undefined ? '' : JSON.stringify(primaryPayloadRaw)
-  const primaryPayload = byteSize(primaryText) <= 18_000
-    ? primaryPayloadRaw
-    : headTailByBytes(primaryText, 12_000, 5_500)
 
   const omittedFields: string[] = []
-  for (const dup of ['writer_messages', 'review_payload', 'document_inventory', ...(hasAgentPayload ? ['markdown'] : [])]) {
+  for (const dup of ['writer_messages', 'review_payload', 'document_inventory', 'packet', ...(hasAgentPayload ? ['markdown'] : [])]) {
     if (value[dup] !== undefined) omittedFields.push(dup)
   }
 
-  const compact: RecordObj = {
+  const buildEnvelope = (primaryPayload: unknown): RecordObj => ({
     chapter_id: value['chapter_id'],
     target_words: value['target_words'],
     target_words_source: value['target_words_source'],
@@ -291,6 +409,9 @@ export function renderContextPreviewCompact(value: unknown): TextBlock {
     ...(compactManifest !== undefined ? { manifest: compactManifest } : {}),
     ...(value['semantic_retrieval'] !== undefined ? { semantic_retrieval: value['semantic_retrieval'] } : {}),
     ...(value['excluded_documents'] !== undefined ? { excluded_documents: value['excluded_documents'] } : {}),
+    ...(!hasAgentPayload && text(value['character_states']) !== ''
+      ? { character_states: tailTextByBytes(text(value['character_states']), 2_400).text }
+      : {}),
     characters: compactChars,
     ...(hasAgentPayload ? { agent_payload: primaryPayload } : { markdown: primaryPayload }),
     _compacted: {
@@ -298,8 +419,34 @@ export function renderContextPreviewCompact(value: unknown): TextBlock {
       raw_bytes: rawBytes,
       omitted_duplicate_fields: omittedFields,
     },
+  })
+
+  if (isRecord(primaryPayloadRaw)) {
+    for (const scale of [1, 0.72, 0.5, 0.35]) {
+      const candidate = buildEnvelope(
+        byteSize(JSON.stringify(primaryPayloadRaw)) <= 18_000
+          ? primaryPayloadRaw
+          : compactAgentPayloadObject(primaryPayloadRaw, scale),
+      )
+      const prettyCandidate = JSON.stringify(candidate, null, 2)
+      if (byteSize(prettyCandidate) <= INLINE_BUDGET_BYTES) {
+        return [{ type: 'text', text: prettyCandidate }]
+      }
+      const tightCandidate = JSON.stringify(candidate)
+      if (byteSize(tightCandidate) <= INLINE_BUDGET_BYTES || scale === 0.35) {
+        return [{ type: 'text', text: tightCandidate }]
+      }
+    }
   }
 
+  const primaryText = typeof primaryPayloadRaw === 'string'
+    ? primaryPayloadRaw
+    : primaryPayloadRaw === undefined ? '' : JSON.stringify(primaryPayloadRaw)
+  const primaryPayload = byteSize(primaryText) <= 18_000
+    ? primaryPayloadRaw
+    : headTailByBytes(primaryText, 12_000, 5_500)
+
+  const compact = buildEnvelope(primaryPayload)
   const out = JSON.stringify(compact, null, 2)
   return [{ type: 'text', text: byteSize(out) > INLINE_BUDGET_BYTES ? JSON.stringify(compact) : out }]
 }
