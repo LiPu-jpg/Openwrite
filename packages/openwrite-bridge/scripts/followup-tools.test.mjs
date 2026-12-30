@@ -115,6 +115,8 @@ test('500k-word large-novel tool renders stay well under DSH 0.4.0 spill budget 
     target_words: 4000,
     author_intent: '写实冷峻的两晋历史穿越长篇。',
     creative_focus: '聚焦永和八年北岸议约。',
+    historical_arc_summaries: '### 第1篇：淮水南渡 (arc_001)\n刘乘率流民渡淮立身京口。',
+    current_arc_sections: '### 第4节：江防备战 (sec_004)\n整顿水寨筹备北伐。',
     chapter_goals: ['敲定北岸粮道条约'],
     chapter_payoffs: ['fs_xiean'],
     outline: '第108章北岸议约大纲。'.repeat(40),
@@ -139,7 +141,10 @@ test('500k-word large-novel tool renders stay well under DSH 0.4.0 spill budget 
     writer_messages: [{ role: 'user', content: payload }],
     review_payload: payload,
     packet: { raw: payload },
-    document_inventory: Array.from({ length: 120 }, (_, i) => ({ path: `ch_${i}.md`, snippet: 'x'.repeat(400) })),
+    document_inventory: [
+      { section: 'setting_documents', document: 'progression.beifu_rank', fully_in_writer_messages: true },
+      ...Array.from({ length: 119 }, (_, i) => ({ section: 'setting_documents', document: `doc_${i}`, fully_in_writer_messages: true, snippet: 'x'.repeat(400) })),
+    ],
     manifest: {
       strategy: 'hierarchical-provenance-v1',
       estimated_tokens: 32597,
@@ -159,6 +164,10 @@ test('500k-word large-novel tool renders stay well under DSH 0.4.0 spill budget 
   assert.equal(ctxParsed.manifest.compression.level, 0)
   assert.equal(ctxParsed.manifest.generation_budget.level, 1)
   assert.equal(ctxParsed.manifest.items[0].characters, 13495)
+  assert.equal(ctxParsed.document_inventory_summary.total, 120)
+  assert.equal(ctxParsed.document_inventory_summary.in_writer_messages, 120)
+  assert.ok(ctxParsed.agent_payload.historical_arc_summaries.includes('淮水南渡'))
+  assert.ok(ctxParsed.agent_payload.current_arc_sections.includes('江防备战'))
   assert.equal(ctxParsed.agent_payload.active_characters.length, 3)
   assert.ok(ctxParsed.agent_payload.foreshadowing_summary.includes('fs_xiean'))
   assert.ok(ctxParsed.agent_payload.character_states.includes('京口北固山营都督'))

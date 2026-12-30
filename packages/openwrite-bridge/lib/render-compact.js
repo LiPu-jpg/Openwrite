@@ -302,6 +302,8 @@ function compactAgentPayloadObject(raw, scale = 1) {
     }
     copyHead('author_intent', cap(1_200));
     copyHead('creative_focus', cap(1_200));
+    copyHead('historical_arc_summaries', cap(1_400));
+    copyHead('current_arc_sections', cap(1_400));
     copyHead('outline', cap(2_200));
     // Preserve active character profiles (人物设定) as structured items
     if (Array.isArray(raw['active_characters']) && raw['active_characters'].length > 0) {
@@ -330,7 +332,7 @@ function compactAgentPayloadObject(raw, scale = 1) {
     copyTail('chapter_summaries', cap(1_800));
     copyHead('semantic_references', cap(1_400));
     copyHead('style_profile', cap(1_400));
-    copyHead('external_context', cap(1_000));
+    copyHead('external_context', cap(1_600));
     if (Object.keys(truncatedFields).length > 0) {
         out['_truncated_fields'] = truncatedFields;
     }
@@ -386,6 +388,15 @@ export function renderContextPreviewCompact(value) {
         if (value[dup] !== undefined)
             omittedFields.push(dup);
     }
+    const docInventoryRaw = Array.isArray(value['document_inventory']) ? value['document_inventory'] : null;
+    const documentInventorySummary = docInventoryRaw === null ? undefined : {
+        total: docInventoryRaw.length,
+        in_writer_messages: docInventoryRaw.filter(row => isRecord(row) && row['fully_in_writer_messages'] === true).length,
+        partial_or_omitted: docInventoryRaw
+            .filter(row => isRecord(row) && row['fully_in_writer_messages'] !== true)
+            .slice(0, 12)
+            .map(row => isRecord(row) ? `${text(row['section'])}:${text(row['document'])}` : String(row)),
+    };
     const buildEnvelope = (primaryPayload) => ({
         chapter_id: value['chapter_id'],
         target_words: value['target_words'],
@@ -394,6 +405,7 @@ export function renderContextPreviewCompact(value) {
         maximum_words: value['maximum_words'],
         payload_scope: value['payload_scope'],
         ...(compactManifest !== undefined ? { manifest: compactManifest } : {}),
+        ...(documentInventorySummary !== undefined ? { document_inventory_summary: documentInventorySummary } : {}),
         ...(value['semantic_retrieval'] !== undefined ? { semantic_retrieval: value['semantic_retrieval'] } : {}),
         ...(value['excluded_documents'] !== undefined ? { excluded_documents: value['excluded_documents'] } : {}),
         ...(!hasAgentPayload && text(value['character_states']) !== ''
