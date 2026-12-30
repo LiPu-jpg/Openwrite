@@ -79,7 +79,7 @@
     "core": {
       "repository": "https://github.com/LiPu-jpg/Openwrite",
       "branch": "native-core",
-      "commit": "6caaedfc63fdb34d8cbdf0024906d5e6698e11b5"
+      "commit": "9802f4f8ea8fccfe2687b36d94347ec665877d0e"
     },
     "cryptography": {
       "package": "cryptography",
