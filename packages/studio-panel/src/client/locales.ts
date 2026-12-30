@@ -959,6 +959,38 @@ export type StudioPanelKey =
   | 'graph.expandChecks'
   | 'graph.collapseChecks'
   | 'graph.empty.dag'
+  | 'graph.pulse'
+  | 'graph.pulse.empty'
+  | 'graph.pulse.rhythmTitle'
+  | 'graph.pulse.rhythmEmpty'
+  | 'graph.pulse.avgWords'
+  | 'graph.pulse.avgDialogue'
+  | 'graph.pulse.totalChapters'
+  | 'graph.pulse.nextChapter'
+  | 'graph.pulse.dialogueShort'
+  | 'graph.pulse.wordsUnit'
+  | 'graph.pulse.foreshadowTitle'
+  | 'graph.pulse.fsMustResolve'
+  | 'graph.pulse.fsToPlant'
+  | 'graph.pulse.fsOverdue'
+  | 'graph.pulse.fsProhibited'
+  | 'graph.pulse.fsUpcoming'
+  | 'graph.pulse.fsResolved'
+  | 'graph.pulse.castTitle'
+  | 'graph.pulse.castActive'
+  | 'graph.pulse.castDormant'
+  | 'graph.pulse.castEmpty'
+  | 'graph.pulse.castBalanced'
+  | 'graph.pulse.castAbsent'
+  | 'graph.pulse.craftTitle'
+  | 'graph.pulse.craftHealthy'
+  | 'graph.pulse.craftPhrases'
+  | 'graph.pulse.craftWarnings'
+  | 'graph.pulse.compressionTitle'
+  | 'graph.pulse.windowTier'
+  | 'graph.pulse.truthProjection'
+  | 'graph.pulse.sectionsCache'
+  | 'graph.pulse.arcsCache'
   | 'benchmark.title'
   | 'benchmark.taskType'
   | 'benchmark.executionEvidence'
@@ -2410,6 +2442,38 @@ export const zh: Record<StudioPanelKey, string> = {
   'graph.expandChecks': '展开 37 项',
   'graph.collapseChecks': '折叠 37 项',
   'graph.empty.dag': '当前章节暂无已物化的 DAG。',
+  'graph.pulse': '创作脉搏',
+  'graph.pulse.empty': '当前后端暂未提供创作脉搏数据（需 OpenWrite Core 5.8.38+）。',
+  'graph.pulse.rhythmTitle': '近 10 章写作节奏与对白比例',
+  'graph.pulse.rhythmEmpty': '暂无已写正文可供统计节奏。',
+  'graph.pulse.avgWords': '均章 {count} 字',
+  'graph.pulse.avgDialogue': '均对白 {pct}%',
+  'graph.pulse.totalChapters': '共 {count} 章',
+  'graph.pulse.nextChapter': '下一章 {chapter}',
+  'graph.pulse.dialogueShort': '对白 {pct}%',
+  'graph.pulse.wordsUnit': '字',
+  'graph.pulse.foreshadowTitle': '五态伏笔健康概览',
+  'graph.pulse.fsMustResolve': '本章待收',
+  'graph.pulse.fsToPlant': '本章必埋',
+  'graph.pulse.fsOverdue': '逾期待收',
+  'graph.pulse.fsProhibited': '禁提前揭露',
+  'graph.pulse.fsUpcoming': '近期回收',
+  'graph.pulse.fsResolved': '已回收',
+  'graph.pulse.castTitle': '角色出场与沉寂雷达',
+  'graph.pulse.castActive': '近 5 章高频出场',
+  'graph.pulse.castDormant': '久未出场核心角色',
+  'graph.pulse.castEmpty': '近 5 章暂未匹配到建档角色。',
+  'graph.pulse.castBalanced': '核心角色出场均衡，无长期失联角色。',
+  'graph.pulse.castAbsent': '缺席 {count} 章',
+  'graph.pulse.craftTitle': '近期行文去重与节奏体检',
+  'graph.pulse.craftHealthy': '近 5 章行文表达与开篇节奏健康，无明显套话重复。',
+  'graph.pulse.craftPhrases': '近 5 章高频重复短语（写章时自动注入避重提醒）',
+  'graph.pulse.craftWarnings': '开篇与对白节奏建议',
+  'graph.pulse.compressionTitle': '自适应上下文与分级压缩状态',
+  'graph.pulse.windowTier': '窗口档位',
+  'graph.pulse.truthProjection': '真相滚动投影',
+  'graph.pulse.sectionsCache': '分节压缩缓存',
+  'graph.pulse.arcsCache': '分篇压缩缓存',
   'benchmark.title': '框架内模型测试台',
   'benchmark.taskType': '测试任务',
   'benchmark.executionEvidence': 'DAG 执行与证据',
@@ -3826,6 +3890,38 @@ export const en: Record<StudioPanelKey, string> = {
   'graph.expandChecks': 'Expand 37 checks',
   'graph.collapseChecks': 'Collapse 37 checks',
   'graph.empty.dag': 'No materialized DAG for this chapter.',
+  'graph.pulse': 'Story pulse',
+  'graph.pulse.empty': 'Story pulse telemetry is unavailable on this backend (requires OpenWrite Core 5.8.38+).',
+  'graph.pulse.rhythmTitle': 'Recent 10-chapter rhythm & dialogue ratio',
+  'graph.pulse.rhythmEmpty': 'No drafted chapters yet to measure pacing.',
+  'graph.pulse.avgWords': 'Avg {count} words',
+  'graph.pulse.avgDialogue': 'Dialogue {pct}%',
+  'graph.pulse.totalChapters': '{count} chapters',
+  'graph.pulse.nextChapter': 'Next {chapter}',
+  'graph.pulse.dialogueShort': 'Dlg {pct}%',
+  'graph.pulse.wordsUnit': 'w',
+  'graph.pulse.foreshadowTitle': '5-state foreshadowing health',
+  'graph.pulse.fsMustResolve': 'Due now',
+  'graph.pulse.fsToPlant': 'Plant now',
+  'graph.pulse.fsOverdue': 'Overdue',
+  'graph.pulse.fsProhibited': 'Do not spoil',
+  'graph.pulse.fsUpcoming': 'Upcoming',
+  'graph.pulse.fsResolved': 'Resolved',
+  'graph.pulse.castTitle': 'Cast activity & dormancy radar',
+  'graph.pulse.castActive': 'Active in last 5 chapters',
+  'graph.pulse.castDormant': 'Dormant core characters',
+  'graph.pulse.castEmpty': 'No indexed characters matched in the last 5 chapters.',
+  'graph.pulse.castBalanced': 'Core cast appearances are well balanced.',
+  'graph.pulse.castAbsent': '{count} ch absent',
+  'graph.pulse.craftTitle': 'Anti-repetition & pacing check',
+  'graph.pulse.craftHealthy': 'Recent 5 chapters show clean phrasing and varied openings.',
+  'graph.pulse.craftPhrases': 'Repeated phrases across recent chapters (auto-guarded during writing)',
+  'graph.pulse.craftWarnings': 'Opening & pacing advisories',
+  'graph.pulse.compressionTitle': 'Adaptive context & hierarchical compression',
+  'graph.pulse.windowTier': 'Window tier',
+  'graph.pulse.truthProjection': 'Truth projection',
+  'graph.pulse.sectionsCache': 'Section cache',
+  'graph.pulse.arcsCache': 'Arc cache',
   'benchmark.title': 'In-framework model benchmark',
   'benchmark.taskType': 'Benchmark task',
   'benchmark.executionEvidence': 'DAG execution and evidence',

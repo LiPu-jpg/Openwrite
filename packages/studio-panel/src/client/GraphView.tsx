@@ -110,6 +110,68 @@ interface WorkflowItem {
   stages: WorkflowStage[]
 }
 
+interface StoryPulseRhythmChapter {
+  chapterId: string
+  title: string
+  writingUnits: number
+  dialogueRatio: number
+  avgSentenceLen: number
+}
+
+interface StoryPulsePhrase {
+  phrase: string
+  count: number
+  chapters: string[]
+}
+
+interface StoryPulseCastActive {
+  name: string
+  tier: string
+  recent5Hits: number
+  lastChapter: string
+}
+
+interface StoryPulseCastDormant {
+  name: string
+  tier: string
+  lastChapter: string
+  chaptersAbsent: number
+}
+
+interface StoryPulseData {
+  latestChapter: string
+  nextChapter: string
+  totalChapters: number
+  avgWords: number
+  avgDialogueRatio: number
+  rhythmChapters: StoryPulseRhythmChapter[]
+  repeatedPhrases: StoryPulsePhrase[]
+  openingWarnings: string[]
+  rhythmWarnings: string[]
+  activeCast: StoryPulseCastActive[]
+  dormantCore: StoryPulseCastDormant[]
+  foreshadowing: {
+    mustResolve: number
+    toPlant: number
+    overdue: number
+    prohibitedEarly: number
+    upcoming: number
+    resolved: number
+    urgentItems: { id: string; category: string; target: string; weight: number }[]
+  }
+  compression: {
+    windowTier: string
+    contextWindowTokens: number
+    truthRecentWindow: number
+    diskTruthChars: number
+    projectedTruthChars: number
+    completedSections: number
+    compressedSections: number
+    completedArcs: number
+    compressedArcs: number
+  }
+}
+
 interface ContinuityPayload {
   foreshadowNodes: ForeshadowNode[]
   foreshadowEdges: ForeshadowEdge[]
@@ -119,10 +181,11 @@ interface ContinuityPayload {
   relationTruncated: boolean
   truth: TruthDocs
   workflows: WorkflowItem[]
+  storyPulse: StoryPulseData | null
 }
 
 type LoadState = 'loading' | 'error' | 'ready'
-type Segment = 'foreshadowing' | 'relationships' | 'truth' | 'workflows' | 'review' | 'delivery'
+type Segment = 'foreshadowing' | 'relationships' | 'pulse' | 'truth' | 'workflows' | 'review' | 'delivery'
 
 /** `ch_0010` → 10; anything else → null (sorted last). */
 function chapterNumber(value: string): number | null {
@@ -202,6 +265,75 @@ function parseContinuity(data: unknown): ContinuityPayload {
       }
     })
 
+  const num = (value: unknown, fallback = 0): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
+  const strList = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : []
+
+  let storyPulse: StoryPulseData | null = null
+  const pulseRaw = root['story_pulse']
+  if (pulseRaw !== null && typeof pulseRaw === 'object') {
+    const p = record(pulseRaw)
+    const rhythm = record(p['recent_rhythm'])
+    const antiRep = record(p['anti_repetition'])
+    const cast = record(p['cast_radar'])
+    const fs = record(p['foreshadowing_health'])
+    const comp = record(p['compression_health'])
+    storyPulse = {
+      latestChapter: text(p['latest_chapter']),
+      nextChapter: text(p['next_chapter']),
+      totalChapters: num(p['total_chapters']),
+      avgWords: num(rhythm['avg_words']),
+      avgDialogueRatio: num(rhythm['avg_dialogue_ratio']),
+      rhythmChapters: (Array.isArray(rhythm['chapters']) ? rhythm['chapters'] : []).map((raw): StoryPulseRhythmChapter => {
+        const ch = record(raw)
+        return {
+          chapterId: text(ch['chapter_id']),
+          title: text(ch['title']),
+          writingUnits: num(ch['writing_units']),
+          dialogueRatio: num(ch['dialogue_ratio']),
+          avgSentenceLen: num(ch['avg_sentence_len']),
+        }
+      }),
+      repeatedPhrases: (Array.isArray(antiRep['repeated_phrases']) ? antiRep['repeated_phrases'] : []).map((raw): StoryPulsePhrase => {
+        const item = record(raw)
+        return { phrase: text(item['phrase']), count: num(item['count']), chapters: strList(item['chapters']) }
+      }).filter(item => item.phrase !== ''),
+      openingWarnings: strList(antiRep['opening_warnings']),
+      rhythmWarnings: strList(antiRep['rhythm_warnings']),
+      activeCast: (Array.isArray(cast['active_recent']) ? cast['active_recent'] : []).map((raw): StoryPulseCastActive => {
+        const item = record(raw)
+        return { name: text(item['name']), tier: text(item['tier']), recent5Hits: num(item['recent_5_hits']), lastChapter: text(item['last_chapter']) }
+      }).filter(item => item.name !== ''),
+      dormantCore: (Array.isArray(cast['dormant_core']) ? cast['dormant_core'] : []).map((raw): StoryPulseCastDormant => {
+        const item = record(raw)
+        return { name: text(item['name']), tier: text(item['tier']), lastChapter: text(item['last_chapter']), chaptersAbsent: num(item['chapters_absent']) }
+      }).filter(item => item.name !== ''),
+      foreshadowing: {
+        mustResolve: num(fs['must_resolve']),
+        toPlant: num(fs['to_plant']),
+        overdue: num(fs['overdue']),
+        prohibitedEarly: num(fs['prohibited_early']),
+        upcoming: num(fs['upcoming']),
+        resolved: num(fs['resolved']),
+        urgentItems: (Array.isArray(fs['urgent_items']) ? fs['urgent_items'] : []).map((raw) => {
+          const item = record(raw)
+          return { id: text(item['id']), category: text(item['category']), target: text(item['target']), weight: num(item['weight'], 5) }
+        }).filter(item => item.id !== ''),
+      },
+      compression: {
+        windowTier: text(comp['window_tier']) || '64K',
+        contextWindowTokens: num(comp['context_window_tokens'], 64000),
+        truthRecentWindow: num(comp['truth_recent_window'], 20),
+        diskTruthChars: num(comp['disk_truth_chars']),
+        projectedTruthChars: num(comp['projected_truth_chars']),
+        completedSections: num(comp['completed_sections']),
+        compressedSections: num(comp['compressed_sections']),
+        completedArcs: num(comp['completed_arcs']),
+        compressedArcs: num(comp['compressed_arcs']),
+      },
+    }
+  }
+
   return {
     foreshadowNodes,
     foreshadowEdges,
@@ -213,6 +345,7 @@ function parseContinuity(data: unknown): ContinuityPayload {
     relationTruncated: graph['truncated'] === true,
     truth,
     workflows,
+    storyPulse,
   }
 }
 
@@ -637,6 +770,21 @@ export function GraphView({ fetchStudioApi, postStudioApi, t }: GraphViewProps) 
           <button
             type="button"
             className={css.chip}
+            data-active={segment === 'pulse'}
+            onClick={() => { setSegment('pulse') }}
+          >
+            {t('graph.pulse')}
+            {payload?.storyPulse !== null && payload?.storyPulse !== undefined && (
+              payload.storyPulse.foreshadowing.overdue > 0 || payload.storyPulse.repeatedPhrases.length > 0
+            ) && (
+              <span className={css.errorText}>
+                {' '}· {payload.storyPulse.foreshadowing.overdue + payload.storyPulse.repeatedPhrases.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            className={css.chip}
             data-active={segment === 'truth'}
             onClick={() => { setSegment('truth') }}
           >
@@ -790,6 +938,190 @@ export function GraphView({ fetchStudioApi, postStudioApi, t }: GraphViewProps) 
               ? <div className={css.notice}>{t('graph.empty.relationships')}</div>
               : <RelationshipFlow nodes={visibleRelationNodes} edges={visibleRelationEdges} t={t} />}
           </>
+        )}
+        {state === 'ready' && payload !== null && segment === 'pulse' && (
+          payload.storyPulse === null
+            ? <div className={css.notice}>{t('graph.pulse.empty')}</div>
+            : (() => {
+                const pulse = payload.storyPulse
+                const maxWords = Math.max(1, ...pulse.rhythmChapters.map(c => c.writingUnits))
+                const warnings = [...pulse.openingWarnings, ...pulse.rhythmWarnings]
+                const craftClean = pulse.repeatedPhrases.length === 0 && warnings.length === 0
+                return (
+                  <div className={css.pulseWrap}>
+                    <div className={css.pulseGrid}>
+                      <section className={`${css.pulseCard} ${css.pulseCardWide}`}>
+                        <div className={css.pulseCardHeader}>
+                          <span className={css.pulseCardTitle}>{t('graph.pulse.rhythmTitle')}</span>
+                          <div className={css.pulseMetaRow}>
+                            <span className={css.pulseBadge}>{t('graph.pulse.totalChapters').replace('{count}', String(pulse.totalChapters))}</span>
+                            <span className={css.pulseBadge} data-tone="business">{t('graph.pulse.avgWords').replace('{count}', pulse.avgWords.toLocaleString())}</span>
+                            <span className={css.pulseBadge}>{t('graph.pulse.avgDialogue').replace('{pct}', String(Math.round(pulse.avgDialogueRatio * 100)))}</span>
+                            {pulse.nextChapter !== '' && (
+                              <span className={css.pulseBadge} data-tone="success">{t('graph.pulse.nextChapter').replace('{chapter}', pulse.nextChapter)}</span>
+                            )}
+                          </div>
+                        </div>
+                        {pulse.rhythmChapters.length === 0 ? (
+                          <div className={css.detailNotice}>{t('graph.pulse.rhythmEmpty')}</div>
+                        ) : (
+                          <div className={css.pulseRhythmList}>
+                            {pulse.rhythmChapters.map(ch => (
+                              <div key={ch.chapterId} className={css.pulseRhythmRow}>
+                                <div className={css.pulseRhythmLabel} title={ch.title || ch.chapterId}>
+                                  <span className={css.pulseRhythmId}>{ch.chapterId}</span>
+                                  <span className={css.pulseRhythmTitle}>{ch.title}</span>
+                                </div>
+                                <div className={css.pulseBarTrack}>
+                                  <div
+                                    className={css.pulseBarFill}
+                                    style={{ width: `${Math.max(4, Math.round((ch.writingUnits / maxWords) * 100))}%` }}
+                                  />
+                                </div>
+                                <div className={css.pulseRhythmStat}>
+                                  <span>{ch.writingUnits.toLocaleString()} {t('graph.pulse.wordsUnit')}</span>
+                                  <span>{t('graph.pulse.dialogueShort').replace('{pct}', String(Math.round(ch.dialogueRatio * 100)))}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+
+                      <section className={css.pulseCard}>
+                        <div className={css.pulseCardHeader}>
+                          <span className={css.pulseCardTitle}>{t('graph.pulse.foreshadowTitle')}</span>
+                        </div>
+                        <div className={css.pulseKpiGrid}>
+                          <div className={css.pulseKpi} data-tone={pulse.foreshadowing.mustResolve > 0 ? 'business' : undefined}>
+                            <span className={css.pulseKpiValue}>{pulse.foreshadowing.mustResolve}</span>
+                            <span className={css.pulseKpiLabel}>{t('graph.pulse.fsMustResolve')}</span>
+                          </div>
+                          <div className={css.pulseKpi} data-tone={pulse.foreshadowing.toPlant > 0 ? 'business' : undefined}>
+                            <span className={css.pulseKpiValue}>{pulse.foreshadowing.toPlant}</span>
+                            <span className={css.pulseKpiLabel}>{t('graph.pulse.fsToPlant')}</span>
+                          </div>
+                          <div className={css.pulseKpi} data-tone={pulse.foreshadowing.overdue > 0 ? 'error' : undefined}>
+                            <span className={css.pulseKpiValue}>{pulse.foreshadowing.overdue}</span>
+                            <span className={css.pulseKpiLabel}>{t('graph.pulse.fsOverdue')}</span>
+                          </div>
+                          <div className={css.pulseKpi} data-tone={pulse.foreshadowing.prohibitedEarly > 0 ? 'warn' : undefined}>
+                            <span className={css.pulseKpiValue}>{pulse.foreshadowing.prohibitedEarly}</span>
+                            <span className={css.pulseKpiLabel}>{t('graph.pulse.fsProhibited')}</span>
+                          </div>
+                          <div className={css.pulseKpi}>
+                            <span className={css.pulseKpiValue}>{pulse.foreshadowing.upcoming}</span>
+                            <span className={css.pulseKpiLabel}>{t('graph.pulse.fsUpcoming')}</span>
+                          </div>
+                          <div className={css.pulseKpi} data-tone={pulse.foreshadowing.resolved > 0 ? 'success' : undefined}>
+                            <span className={css.pulseKpiValue}>{pulse.foreshadowing.resolved}</span>
+                            <span className={css.pulseKpiLabel}>{t('graph.pulse.fsResolved')}</span>
+                          </div>
+                        </div>
+                        {pulse.foreshadowing.urgentItems.length > 0 && (
+                          <div className={css.pulsePillRow}>
+                            {pulse.foreshadowing.urgentItems.slice(0, 6).map(item => (
+                              <span
+                                key={`${item.category}-${item.id}`}
+                                className={css.pulsePill}
+                                data-tone={item.category === 'overdue' || item.category === 'prohibited_early' ? 'warn' : 'business'}
+                              >
+                                {item.id}{item.target !== '' ? ` · ${item.target}` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+
+                      <section className={css.pulseCard}>
+                        <div className={css.pulseCardHeader}>
+                          <span className={css.pulseCardTitle}>{t('graph.pulse.castTitle')}</span>
+                        </div>
+                        <div className={css.pulseSubhead}>{t('graph.pulse.castActive')}</div>
+                        {pulse.activeCast.length === 0 ? (
+                          <div className={css.detailNotice}>{t('graph.pulse.castEmpty')}</div>
+                        ) : (
+                          <div className={css.pulsePillRow}>
+                            {pulse.activeCast.slice(0, 8).map(item => (
+                              <span key={item.name} className={css.pulsePill} data-tone="business">
+                                {item.name} · {item.recent5Hits}/5
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <div className={css.pulseSubhead}>{t('graph.pulse.castDormant')}</div>
+                        {pulse.dormantCore.length === 0 ? (
+                          <div className={css.detailNotice}>{t('graph.pulse.castBalanced')}</div>
+                        ) : (
+                          <div className={css.pulsePillRow}>
+                            {pulse.dormantCore.slice(0, 6).map(item => (
+                              <span key={item.name} className={css.pulsePill} data-tone="warn">
+                                {item.name} · {t('graph.pulse.castAbsent').replace('{count}', String(item.chaptersAbsent))}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+
+                      <section className={`${css.pulseCard} ${css.pulseCardWide}`}>
+                        <div className={css.pulseCardHeader}>
+                          <span className={css.pulseCardTitle}>{t('graph.pulse.craftTitle')}</span>
+                        </div>
+                        {craftClean ? (
+                          <div className={css.pulseHealthy}>{t('graph.pulse.craftHealthy')}</div>
+                        ) : (
+                          <>
+                            {pulse.repeatedPhrases.length > 0 && (
+                              <>
+                                <div className={css.pulseSubhead}>{t('graph.pulse.craftPhrases')}</div>
+                                <div className={css.pulsePillRow}>
+                                  {pulse.repeatedPhrases.map(item => (
+                                    <span key={item.phrase} className={css.pulsePill} data-tone="warn" title={item.chapters.join(', ')}>
+                                      「{item.phrase}」 ×{item.count}
+                                    </span>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+                            {warnings.length > 0 && (
+                              <>
+                                <div className={css.pulseSubhead}>{t('graph.pulse.craftWarnings')}</div>
+                                <ul className={css.pulseWarnList}>
+                                  {warnings.map(warn => <li key={warn}>{warn}</li>)}
+                                </ul>
+                              </>
+                            )}
+                          </>
+                        )}
+                      </section>
+
+                      <section className={`${css.pulseCard} ${css.pulseCardWide}`}>
+                        <div className={css.pulseCardHeader}>
+                          <span className={css.pulseCardTitle}>{t('graph.pulse.compressionTitle')}</span>
+                        </div>
+                        <div className={css.pulseCompRow}>
+                          <div className={css.pulseCompItem}>
+                            <span>{t('graph.pulse.windowTier')}</span>
+                            <strong>{pulse.compression.windowTier} · {pulse.compression.truthRecentWindow} ch</strong>
+                          </div>
+                          <div className={css.pulseCompItem}>
+                            <span>{t('graph.pulse.truthProjection')}</span>
+                            <strong>{pulse.compression.diskTruthChars.toLocaleString()} → {pulse.compression.projectedTruthChars.toLocaleString()}</strong>
+                          </div>
+                          <div className={css.pulseCompItem}>
+                            <span>{t('graph.pulse.sectionsCache')}</span>
+                            <strong>{pulse.compression.compressedSections} / {pulse.compression.completedSections}</strong>
+                          </div>
+                          <div className={css.pulseCompItem}>
+                            <span>{t('graph.pulse.arcsCache')}</span>
+                            <strong>{pulse.compression.compressedArcs} / {pulse.compression.completedArcs}</strong>
+                          </div>
+                        </div>
+                      </section>
+                    </div>
+                  </div>
+                )
+              })()
         )}
         {state === 'ready' && payload !== null && segment === 'truth' && (
           payload.truth.currentState === '' && payload.truth.ledger === '' && payload.truth.relationships === ''

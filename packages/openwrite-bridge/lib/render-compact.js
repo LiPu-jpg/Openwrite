@@ -318,12 +318,16 @@ function compactAgentPayloadObject(raw, scale = 1) {
             };
         });
     }
-    // Preserve planted/pending foreshadowing (埋的伏笔) & inline character states (动态状态)
+    // Preserve planted/pending foreshadowing (埋的伏笔), inline character states,
+    // focused scene relationship subgraph, cast voice anchors, and anti-repetition guard.
     copyHead('foreshadowing_summary', cap(2_200));
     if (raw['foreshadowing'] !== undefined && out['foreshadowing_summary'] === undefined) {
         out['foreshadowing'] = raw['foreshadowing'];
     }
     copyHead('character_states', cap(2_000));
+    copyHead('scene_relationships', cap(1_200));
+    copyHead('character_voice_anchors', cap(800));
+    copyHead('anti_repetition_guard', cap(600));
     // Keep most recent chapters' tail for relationships (近几章人物关系), truth state, prose & memory
     copyTail('relationships', cap(2_200));
     copyTail('current_state', cap(1_800));
@@ -582,16 +586,53 @@ export function renderContinuityCompact(value) {
     if (truthRaw !== null && truthCompact !== undefined) {
         for (const key of ['current_state', 'ledger', 'relationships']) {
             const val = text(truthRaw[key]);
-            const clipped = tailTextByBytes(val, 5_500);
+            const clipped = tailTextByBytes(val, 4_600);
             truthCompact[key] = clipped.text;
             if (clipped.truncated)
-                truthMeta[key] = { original_chars: clipped.originalChars, kept_tail_bytes: 5_500 };
+                truthMeta[key] = { original_chars: clipped.originalChars, kept_tail_bytes: 4_600 };
         }
+    }
+    const pulseRaw = isRecord(value['story_pulse']) ? value['story_pulse'] : null;
+    let pulseCompact;
+    if (pulseRaw !== null) {
+        const rhythm = isRecord(pulseRaw['recent_rhythm']) ? pulseRaw['recent_rhythm'] : null;
+        const antiRep = isRecord(pulseRaw['anti_repetition']) ? pulseRaw['anti_repetition'] : null;
+        pulseCompact = {
+            schema_version: pulseRaw['schema_version'],
+            latest_chapter: pulseRaw['latest_chapter'],
+            next_chapter: pulseRaw['next_chapter'],
+            total_chapters: pulseRaw['total_chapters'],
+            ...(rhythm !== null ? {
+                recent_rhythm: {
+                    avg_words: rhythm['avg_words'],
+                    avg_dialogue_ratio: rhythm['avg_dialogue_ratio'],
+                    chapters: Array.isArray(rhythm['chapters'])
+                        ? rhythm['chapters'].slice(-10).map(ch => isRecord(ch) ? {
+                            chapter_id: ch['chapter_id'],
+                            writing_units: ch['writing_units'],
+                            dialogue_ratio: ch['dialogue_ratio'],
+                            avg_sentence_len: ch['avg_sentence_len'],
+                        } : ch)
+                        : [],
+                },
+            } : {}),
+            ...(antiRep !== null ? {
+                anti_repetition: {
+                    repeated_phrases: Array.isArray(antiRep['repeated_phrases']) ? antiRep['repeated_phrases'].slice(0, 8) : [],
+                    opening_warnings: Array.isArray(antiRep['opening_warnings']) ? antiRep['opening_warnings'].slice(0, 3) : [],
+                    rhythm_warnings: Array.isArray(antiRep['rhythm_warnings']) ? antiRep['rhythm_warnings'].slice(0, 2) : [],
+                },
+            } : {}),
+            ...(pulseRaw['cast_radar'] !== undefined ? { cast_radar: pulseRaw['cast_radar'] } : {}),
+            ...(pulseRaw['foreshadowing_health'] !== undefined ? { foreshadowing_health: pulseRaw['foreshadowing_health'] } : {}),
+            ...(pulseRaw['compression_health'] !== undefined ? { compression_health: pulseRaw['compression_health'] } : {}),
+        };
     }
     const workflows = Array.isArray(value['workflows']) ? value['workflows'].slice(-15) : value['workflows'];
     const compact = {
         ...value,
         ...(truthCompact !== undefined ? { truth: truthCompact } : {}),
+        ...(pulseCompact !== undefined ? { story_pulse: pulseCompact } : {}),
         workflows,
         _compacted: {
             reason: 'large_continuity_truth_tail',
@@ -599,8 +640,7 @@ export function renderContinuityCompact(value) {
             ...(Object.keys(truthMeta).length > 0 ? { truth_truncated: truthMeta } : {}),
         },
     };
-    const out = JSON.stringify(compact, null, 2);
-    return [{ type: 'text', text: byteSize(out) > INLINE_BUDGET_BYTES ? JSON.stringify(compact) : out }];
+    return finalizeCompact(compact);
 }
 /**
  * `novel_review_chapter`: Strip the redundant `workspace` snapshot AND compact

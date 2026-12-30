@@ -240,4 +240,65 @@ describe('GraphView related people', () => {
     const text = view.container.textContent ?? ''
     expect(text.indexOf('ch_220')).toBeLessThan(text.indexOf('ch_001'))
   })
+
+  it('renders the Story Pulse dashboard with rhythm bars, 5-state foreshadowing, cast radar, anti-repetition, and compression health', async () => {
+    const api = makeApi()
+    api.fetchStudioApi.mockImplementation(async () => ({
+      ...CONTINUITY,
+      story_pulse: {
+        schema_version: 'openwrite.story-pulse.v1',
+        latest_chapter: 'ch_228',
+        next_chapter: 'ch_229',
+        total_chapters: 228,
+        recent_rhythm: {
+          avg_words: 4320,
+          avg_dialogue_ratio: 0.34,
+          chapters: [
+            { chapter_id: 'ch_227', title: '北岸前夜', writing_units: 4100, dialogue_ratio: 0.28, avg_sentence_len: 17.5 },
+            { chapter_id: 'ch_228', title: '北岸定策', writing_units: 4540, dialogue_ratio: 0.4, avg_sentence_len: 18.2 },
+          ],
+        },
+        anti_repetition: {
+          repeated_phrases: [{ phrase: '不禁深吸一口气', count: 3, chapters: ['ch_226', 'ch_227', 'ch_228'] }],
+          opening_warnings: ['近 3 章连续使用「天气/天色起手」'],
+          rhythm_warnings: [],
+        },
+        cast_radar: {
+          total_characters: 10,
+          active_recent: [{ name: '刘乘', tier: 'protagonist', recent_5_hits: 5, last_chapter: 'ch_228' }],
+          dormant_core: [{ name: '桓温', tier: 'core', last_chapter: 'ch_190', chapters_absent: 38 }],
+        },
+        foreshadowing_health: {
+          must_resolve: 1,
+          to_plant: 1,
+          overdue: 1,
+          prohibited_early: 2,
+          upcoming: 3,
+          resolved: 9,
+          urgent_items: [{ id: 'fs_xiean_1m', category: 'must_resolve', target: 'ch_229', weight: 9 }],
+        },
+        compression_health: {
+          window_tier: '128K+',
+          context_window_tokens: 512000,
+          truth_recent_window: 30,
+          disk_truth_chars: 64200,
+          projected_truth_chars: 14800,
+          completed_sections: 9,
+          compressed_sections: 9,
+          completed_arcs: 1,
+          compressed_arcs: 1,
+        },
+      },
+    }))
+    const view = renderView(api)
+    fireEvent.click(await screen.findByRole('button', { name: /graph\.pulse/ }))
+    expect(await screen.findByText('ch_228')).toBeTruthy()
+    expect(view.container.textContent).toContain('北岸定策')
+    expect(view.container.textContent).toContain('不禁深吸一口气')
+    expect(view.container.textContent).toContain('刘乘 · 5/5')
+    expect(view.container.textContent).toContain('桓温')
+    expect(view.container.textContent).toContain('fs_xiean_1m')
+    expect(view.container.textContent).toContain('128K+ · 30 ch')
+    expect(view.container.textContent).toContain('9 / 9')
+  })
 })

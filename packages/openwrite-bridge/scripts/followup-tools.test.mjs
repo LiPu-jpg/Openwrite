@@ -127,6 +127,9 @@ test('500k-word large-novel tool renders stay well under DSH 0.4.0 spill budget 
     ],
     foreshadowing_summary: '- [fs_xiean] 谢安石记下刘乘的淮北军势条陈，将在永和八年北岸条约签押时亲自作保',
     character_states: '【刘乘】\n- 职位：京口北固山营都督（ch_107，正文）',
+    scene_relationships: '- 刘乘 → 谢安：政治同盟｜张力：暗中试探北伐兵权归属（ch_107）',
+    character_voice_anchors: '- 谢安：平均句长 16 字，反问偏多，典型口吻「江淮粮道岂可轻忽？」',
+    anti_repetition_guard: '- 高频意象/短语去重：近 5 章反复出现「深吸一口气」',
     relationships: '### ch_001\n旧关系记录。'.repeat(600) + '\n### ch_107\n刘乘 -> 谢安石：北岸签押亲自作保；刘乘 -> 郗超：共议江防。',
     current_state: '### ch_001\n旧世界状态。'.repeat(600) + '\n### ch_107\n永和八年春深，北固山条约拟定。',
     ledger: '### ch_001\n旧账本。'.repeat(500) + '\n### ch_107\n旧户籍底册与军需账册齐备。',
@@ -171,6 +174,9 @@ test('500k-word large-novel tool renders stay well under DSH 0.4.0 spill budget 
   assert.equal(ctxParsed.agent_payload.active_characters.length, 3)
   assert.ok(ctxParsed.agent_payload.foreshadowing_summary.includes('fs_xiean'))
   assert.ok(ctxParsed.agent_payload.character_states.includes('京口北固山营都督'))
+  assert.ok(ctxParsed.agent_payload.scene_relationships.includes('刘乘 → 谢安'))
+  assert.ok(ctxParsed.agent_payload.character_voice_anchors.includes('谢安：平均句长'))
+  assert.ok(ctxParsed.agent_payload.anti_repetition_guard.includes('深吸一口气'))
   assert.ok(ctxParsed.agent_payload.relationships.includes('北岸签押亲自作保'))
   assert.ok(ctxParsed.agent_payload.recent_chapters.includes('条约副本已压在镇纸之下'))
   assert.equal('writer_messages' in ctxParsed, false)
@@ -214,14 +220,33 @@ test('500k-word large-novel tool renders stay well under DSH 0.4.0 spill budget 
   assert.ok(Buffer.byteLength(auditText, 'utf8') < 30_000, `novel_outline_audit rendered ${Buffer.byteLength(auditText, 'utf8')} bytes`)
   assert.equal(JSON.parse(auditText).outline_revision, 'rev_150')
 
-  // 6. novel_continuity bounds giant truth logs to recent tail
+  // 6. novel_continuity bounds giant truth logs to recent tail while preserving compact story_pulse
   const contText = byName('novel_continuity').output.render({}, {
     foreshadowing: { total: 3, nodes: [] },
     truth: { current_state: '早期'.repeat(8000) + '最新第108章状态', ledger: '账本'.repeat(8000), relationships: '关系'.repeat(8000) },
+    story_pulse: {
+      schema_version: 'openwrite.story-pulse.v1',
+      latest_chapter: 'ch_108',
+      next_chapter: 'ch_109',
+      total_chapters: 108,
+      recent_rhythm: {
+        avg_words: 4200,
+        avg_dialogue_ratio: 0.31,
+        chapters: [{ chapter_id: 'ch_108', title: '北岸议约', writing_units: 4200, dialogue_ratio: 0.31, avg_sentence_len: 18.2, opening_excerpt: '永和九年春深...' }],
+      },
+      anti_repetition: { repeated_phrases: [{ phrase: '深吸一口气', count: 3, chapters: ['ch_106', 'ch_107', 'ch_108'] }], opening_warnings: [], rhythm_warnings: [] },
+      cast_radar: { total_characters: 10, active_recent: [{ name: '刘乘', recent_5_hits: 5 }], dormant_core: [] },
+      foreshadowing_health: { must_resolve: 1, to_plant: 0, overdue: 0, prohibited_early: 1, upcoming: 2, resolved: 4 },
+      compression_health: { window_tier: '128K+', compressed_sections: 4, completed_sections: 4, compressed_arcs: 1, completed_arcs: 1 },
+    },
     workflows: [],
   })[0].text
-  assert.ok(Buffer.byteLength(contText, 'utf8') < 30_000, `novel_continuity rendered ${Buffer.byteLength(contText, 'utf8')} bytes`)
-  assert.ok(JSON.parse(contText).truth.current_state.includes('最新第108章状态'))
+  assert.ok(Buffer.byteLength(contText, 'utf8') < 28_000, `novel_continuity rendered ${Buffer.byteLength(contText, 'utf8')} bytes`)
+  const contParsed = JSON.parse(contText)
+  assert.ok(contParsed.truth.current_state.includes('最新第108章状态'))
+  assert.equal(contParsed.story_pulse.total_chapters, 108)
+  assert.equal(contParsed.story_pulse.foreshadowing_health.prohibited_early, 1)
+  assert.equal(contParsed.story_pulse.compression_health.window_tier, '128K+')
 })
 
 test('1M-word 250-chapter scale keeps all 56 bridge tools strictly under DSH 0.4.0 inline spill threshold', () => {

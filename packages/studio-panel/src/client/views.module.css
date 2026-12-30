@@ -3062,9 +3062,275 @@ button.searchResultActive {
 .dagDomainRow .chip { cursor: default; }
 .dagRevisionAction { display: grid; gap: 5px; margin-top: 10px; }
 
+/* --- Story Pulse (创作脉搏) craft & continuity dashboard --- */
+.pulseWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 1040px;
+}
+
+.pulseGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.pulseCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg, 10px);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.pulseCardWide {
+  grid-column: 1 / -1;
+}
+
+.pulseCardHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pulseCardTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.pulseMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pulseBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.pulseBadge[data-tone='business'] {
+  border-color: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.pulseBadge[data-tone='success'] {
+  border-color: var(--dsw-alias-state-success-tertiary);
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.pulseBadge[data-tone='warn'] {
+  border-color: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.pulseBadge[data-tone='error'] {
+  border-color: var(--dsw-alias-state-error-secondary);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.pulseRhythmList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pulseRhythmRow {
+  display: grid;
+  grid-template-columns: minmax(120px, 210px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.pulseRhythmLabel {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pulseRhythmId {
+  flex: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.pulseRhythmTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.pulseBarTrack {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3);
+  overflow: hidden;
+}
+
+.pulseBarFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-business-primary);
+  opacity: 0.78;
+  transition: width 180ms ease;
+}
+
+.pulseRhythmStat {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+.pulseKpiGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pulseKpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md, 8px);
+  background: var(--dsw-alias-bg-base);
+}
+
+.pulseKpi[data-tone='business'] { border-color: var(--dsw-alias-state-business-tertiary); }
+.pulseKpi[data-tone='warn'] { border-color: var(--dsw-alias-state-warn-tertiary); }
+.pulseKpi[data-tone='error'] { border-color: var(--dsw-alias-state-error-secondary); }
+.pulseKpi[data-tone='success'] { border-color: var(--dsw-alias-state-success-tertiary); }
+
+.pulseKpiValue {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-primary);
+}
+
+.pulseKpi[data-tone='business'] .pulseKpiValue { color: var(--dsw-alias-state-business-primary); }
+.pulseKpi[data-tone='warn'] .pulseKpiValue { color: var(--dsw-alias-state-warn-primary); }
+.pulseKpi[data-tone='error'] .pulseKpiValue { color: var(--dsw-alias-state-error-primary); }
+.pulseKpi[data-tone='success'] .pulseKpiValue { color: var(--dsw-alias-state-success-primary); }
+
+.pulseKpiLabel {
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.pulseSubhead {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.pulsePillRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pulsePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.pulsePill[data-tone='warn'] {
+  border-color: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.pulsePill[data-tone='business'] {
+  border-color: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.pulseHealthy {
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md, 8px);
+  border: 1px solid var(--dsw-alias-state-success-tertiary);
+  background: var(--dsw-alias-bg-base);
+  font-size: 12px;
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.pulseWarnList {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.pulseCompRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pulseCompItem {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-md, 8px);
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+}
+
+.pulseCompItem span {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.pulseCompItem strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-primary);
+}
+
 /* The host sidebar and inspector can leave a narrow workbench even on a
    desktop. Adapt to the space the panel actually receives. */
 @container (max-width: 720px) {
+  .pulseGrid { grid-template-columns: minmax(0, 1fr); }
+  .pulseCompRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pulseRhythmRow { grid-template-columns: minmax(90px, 140px) minmax(0, 1fr) auto; }
   .modelLayout, .modelRoutes { grid-template-columns: minmax(0, 1fr); }
   .modelList { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 230px; overflow: auto; }
   .modelTabs { flex-wrap: wrap; }
