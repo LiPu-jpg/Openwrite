@@ -370,6 +370,8 @@ def _packet_payload(packet: Any) -> dict[str, Any]:
                 "creative_focus",
                 "core_documents",
                 "story_background",
+                "historical_arc_summaries",
+                "current_arc_sections",
                 "previous_chapter_content",
                 "style_documents",
                 "character_documents",
@@ -479,6 +481,88 @@ def _render_current_chapter(context: Any) -> str:
     return "\n\n".join(parts)
 
 
+def _render_arc_summaries(items: Any) -> str:
+    """Render historical arc summaries from packet items (dataclasses or dicts)."""
+    if not isinstance(items, list):
+        return ""
+    blocks: list[str] = []
+    for item in items:
+        if isinstance(item, dict):
+            arc_id = str(item.get("arc_id") or "").strip()
+            title = str(item.get("title") or arc_id).strip()
+            summary = str(item.get("summary") or "").strip()
+        else:
+            arc_id = str(getattr(item, "arc_id", "") or "").strip()
+            title = str(getattr(item, "title", "") or arc_id).strip()
+            summary = str(getattr(item, "summary", "") or "").strip()
+        if not summary:
+            continue
+        heading = f"### {title} ({arc_id})" if arc_id and arc_id not in title else f"### {title}"
+        blocks.append(f"{heading}\n{summary}")
+    return "\n\n".join(blocks)
+
+
+def _render_section_summaries(items: Any) -> str:
+    """Render current-arc section summaries from packet items (dataclasses or dicts)."""
+    if not isinstance(items, list):
+        return ""
+    blocks: list[str] = []
+    for item in items:
+        if isinstance(item, dict):
+            sec_id = str(item.get("section_id") or "").strip()
+            title = str(item.get("title") or sec_id).strip()
+            summary = str(item.get("summary") or "").strip()
+        else:
+            sec_id = str(getattr(item, "section_id", "") or "").strip()
+            title = str(getattr(item, "title", "") or sec_id).strip()
+            summary = str(getattr(item, "summary", "") or "").strip()
+        if not summary:
+            continue
+        heading = f"### {title} ({sec_id})" if sec_id and sec_id not in title else f"### {title}"
+        blocks.append(f"{heading}\n{summary}")
+    return "\n\n".join(blocks)
+
+
+def _render_extra_setting_sections(settings: Any) -> list[tuple[str, str]]:
+    """Return labeled setting sections beyond rules/terminology/timeline (progression, entities, etc.)."""
+    if not isinstance(settings, dict):
+        return []
+    handled = {"world.rules", "world_rules", "world.terminology", "world.timeline"}
+    sections: list[tuple[str, str]] = []
+    for key in sorted(settings):
+        if key in handled:
+            continue
+        text = str(settings.get(key) or "").strip()
+        if not text:
+            continue
+        if key.startswith("progression."):
+            label = f"进阶体系（{key.removeprefix('progression.')}）"
+        elif key.startswith("entity."):
+            label = f"相关设定实体（{key.removeprefix('entity.')}）"
+        else:
+            label = f"设定资料（{key}）"
+        sections.append((label, text))
+    return sections
+
+
+def _render_all_setting_rules(settings: Any) -> str:
+    """Render all setting documents (world rules, terminology, timeline, progression, entities)."""
+    if not isinstance(settings, dict):
+        return ""
+    ordered: list[tuple[str, Any]] = [
+        ("设定规则", settings.get("world.rules") or settings.get("world_rules")),
+        ("术语表", settings.get("world.terminology")),
+        ("年代时间线", settings.get("world.timeline")),
+        *_render_extra_setting_sections(settings),
+    ]
+    parts: list[str] = []
+    for label, value in ordered:
+        text = str(value or "").strip()
+        if text:
+            parts.append(f"## {label}\n{text}")
+    return "\n\n".join(parts)
+
+
 def build_writer_payload(
     *,
     context: Any,
@@ -559,11 +643,28 @@ def build_writer_payload(
         payload["chapter_summaries"] = str(
             sections.get("历史章节记忆") or payload["chapter_summaries"]
         )
+        historical_arcs = _render_arc_summaries(packet.get("historical_arc_summaries"))
+        if historical_arcs:
+            payload["historical_arc_summaries"] = historical_arcs
+        current_sections = _render_section_summaries(packet.get("current_arc_sections"))
+        if current_sections:
+            payload["current_arc_sections"] = current_sections
         if not payload.get("outline"):
             outline = _render_outline(sections) or str(packet.get("outline") or "").strip()
             if outline:
                 payload["outline"] = outline
-        style = _style_profile(styles, 4000, include_fingerprint=False)
+        compression_meta = packet.get("compression") if isinstance(packet.get("compression"), dict) else {}
+        window_tokens = int(compression_meta.get("context_window_tokens") or 0)
+        if window_tokens >= 96_000:
+            style_limit = 8000
+        elif window_tokens >= 48_000:
+            style_limit = 6000
+        else:
+            style_limit = 4000
+        budgeted_style = (compression_meta.get("budgets") or {}).get("style") if isinstance(compression_meta.get("budgets"), dict) else None
+        if isinstance(budgeted_style, int) and budgeted_style > 0:
+            style_limit = min(style_limit, max(4000, budgeted_style))
+        style = _style_profile(styles, style_limit, include_fingerprint=False)
         if style:
             payload["style_profile"] = style
             payload["style_profile_truncated"] = len(
@@ -602,6 +703,7 @@ def build_writer_payload(
             ("设定规则", settings.get("world.rules") or settings.get("world_rules")),
             ("术语表", settings.get("world.terminology")),
             ("年代时间线", settings.get("world.timeline")),
+            *_render_extra_setting_sections(settings),
             ("额外要求", guidance),
         ):
             text = str(value or "").strip()
@@ -684,6 +786,24 @@ def build_review_payload(
         )
     if outline:
         payload["outline"] = outline
+    historical_arcs = _render_arc_summaries(packet.get("historical_arc_summaries"))
+    if historical_arcs:
+        payload["historical_arc_summaries"] = historical_arcs
+    current_sections = _render_section_summaries(packet.get("current_arc_sections"))
+    if current_sections:
+        payload["current_arc_sections"] = current_sections
+    setting_rules = _render_all_setting_rules(
+        packet.get("setting_documents") or packet.get("concept_documents")
+    )
+    if setting_rules:
+        payload["setting_rules"] = setting_rules
+    character_states = str(
+        continuity.get("character_states")
+        or (getattr(context, "character_states", "") if context is not None else "")
+        or ""
+    ).strip()
+    if character_states:
+        payload["character_states"] = character_states
     style = _style_profile(packet.get("style_documents", {}), 2500)
     if style:
         payload["style_profile"] = style
@@ -1347,6 +1467,12 @@ def execute_write_chapter(project_root: Path, args: dict[str, Any]) -> dict[str,
             (run_v2_store.root / "artifacts" / run_v2_manifest.run_id / "uncommitted.md").unlink(
                 missing_ok=True
             )
+            try:
+                from tools.progressive_compressor import ProgressiveCompressor
+
+                ProgressiveCompressor(project_root, novel_id).sync_completed_units()
+            except Exception as exc:
+                logger.warning("Progressive compression sync skipped after write: %s", exc)
             response_payload = {
                 "ok": True,
                 "chapter_id": chapter_id,
@@ -1604,12 +1730,15 @@ def execute_review_chapter(project_root: Path, args: dict[str, Any]) -> dict[str
                 review_context["review_form"] = review_form
             if run_manifest is not None and run_manifest.effective_target_words > 0:
                 review_context["target_words"] = run_manifest.effective_target_words
-            prewrite = TruthFilesManager(project_root, novel_id).load_snapshot_before(
-                _chapter_number(chapter_id)
+            prewrite = TruthFilesManager(project_root, novel_id).load_context_snapshot_before(
+                _chapter_number(chapter_id),
+                target_chapter=chapter_id,
             )
             if prewrite is not None:
                 review_context["current_state"] = prewrite.current_state
                 review_context["relationships"] = prewrite.relationships
+                if prewrite.ledger:
+                    review_context["ledger"] = prewrite.ledger
             if run_v2_manifest is not None:
                 run_v2_store.start_stage(
                     run_v2_manifest,

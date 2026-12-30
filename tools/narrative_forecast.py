@@ -423,20 +423,65 @@ class NarrativeForecastService:
         ]
 
         memory_store = ChapterMemoryStore(self.project_root, self.novel_id)
+        acceptance_heads = memory_store._inspect_acceptance()
+        manuscript_index = memory_store._build_manuscript_index()
         summaries: list[str] = []
-        for item in drafted[-8:]:
+        summary_budget = 8_000
+        summary_used = 0
+        for item in reversed(drafted[-16:]):
             chapter_id = str(item.get("id") or "")
-            memory = memory_store.load(chapter_id) or {}
+            memory = memory_store.load(chapter_id, acceptance_heads, manuscript_index) or {}
             summary = str(memory.get("summary") or memory.get("observations") or "").strip()
             if summary:
-                summaries.append(f"- {chapter_id}：{summary[:1000]}")
+                entry = f"- {chapter_id}：{summary[:600]}"
+                if summaries and summary_used + len(entry) + 1 > summary_budget:
+                    break
+                summaries.append(entry)
+                summary_used += len(entry) + 1
+        summaries.reverse()
 
         dag = ForeshadowingDAGManager(self.project_root, self.novel_id)._load_dag()
-        unresolved = [
-            f"{node.id}：{node.content}"
+        unresolved_nodes = [
+            node
             for node in dag.nodes.values()
             if dag.status.get(node.id, node.status) in {"埋伏", "待收"}
         ]
+
+        def _forecast_foreshadow_rank(node: Any) -> tuple[int, int, int, str]:
+            target_ch = str(getattr(node, "target_chapter", "") or "")
+            target_num = self._chapter_number(target_ch)
+            weight = int(getattr(node, "weight", 5) or 5)
+            if target_num > 0 and target_num < anchor_number:
+                bucket = 0
+            elif target_num > 0 and anchor_number <= target_num <= anchor_number + horizon:
+                bucket = 1
+            elif target_num > 0 and target_num <= anchor_number + 25:
+                bucket = 2
+            else:
+                bucket = 3
+            return (bucket, target_num if target_num > 0 else 10**9, -weight, str(node.id))
+
+        unresolved_nodes.sort(key=_forecast_foreshadow_rank)
+        unresolved = []
+        for node in unresolved_nodes[:30]:
+            target_ch = str(getattr(node, "target_chapter", "") or "")
+            target_num = self._chapter_number(target_ch)
+            if target_num > 0 and target_num < anchor_number:
+                tag = f"[逾期:{target_ch}]"
+            elif target_num > 0 and anchor_number <= target_num <= anchor_number + horizon:
+                tag = f"[窗口内待收:{target_ch}]"
+            elif target_ch:
+                tag = f"[目标:{target_ch}]"
+            else:
+                tag = "[长线]"
+            unresolved.append(f"- {node.id}{tag}：{str(node.content or '')[:160]}")
+
+        truth_manager = TruthFilesManager(self.project_root, self.novel_id)
+        rolling_truth = truth_manager.load_context_truth_files(
+            anchor_chapter_id,
+            recent_window=8,
+            max_chars_per_doc=2000,
+        )
         character_state = [
             f"- {item.name}：{item.state or item.location or '状态未记录'}"
             for item in runtime_state.characters.values()
@@ -459,17 +504,25 @@ class NarrativeForecastService:
             )
             for index, item in enumerate(forecast_window)
         ]
+        outline_digest = self._build_outline_digest(
+            outline=outline,
+            chapters=chapters,
+            anchor_index=anchor_index,
+            planning=planning,
+            max_chars=14_000,
+        )
 
         sections = [
             ("作者意图", planning.read_story_document("author_intent", max_chars=4000)),
             ("当前聚焦", planning.read_story_document("current_focus", max_chars=4000)),
             ("故事背景", planning.read_story_document("background", max_chars=4000)),
             ("基础设定", planning.read_story_document("foundation", max_chars=5000)),
-            ("已确认大纲", planning.read_outline_source(max_chars=14000)),
+            ("已确认大纲", outline_digest),
             ("近期章节摘要", "\n".join(summaries)),
+            ("世界当前状态（滚动摘要）", rolling_truth.current_state),
             ("人物当前状态", "\n".join(character_state)),
-            ("关系当前状态", "\n".join(relationship_state)),
-            ("未决伏笔", "\n".join(unresolved[:30])),
+            ("关系当前状态", "\n".join(relationship_state) or rolling_truth.relationships),
+            ("未决伏笔", "\n".join(unresolved)),
         ]
         rendered = [
             f"# 正典推演上下文（锚点：{anchor_chapter_id} {anchor.get('title', '')}）"
@@ -493,6 +546,70 @@ class NarrativeForecastService:
             "context_fingerprint": self.context_fingerprint(),
             "context_brief": "\n".join(rendered),
         }
+
+    def _build_outline_digest(
+        self,
+        *,
+        outline: dict[str, Any],
+        chapters: list[dict[str, Any]],
+        anchor_index: int,
+        planning: Any,
+        max_chars: int = 14_000,
+    ) -> str:
+        """Return full outline when within budget; otherwise an anchor-centered macro+local digest."""
+        raw = planning.read_outline_source()
+        if len(raw) <= max_chars:
+            return raw
+
+        parts: list[str] = []
+        # 1. Include persisted progressive arc compressions or top-level volume/arc summaries
+        try:
+            from tools.progressive_compressor import ProgressiveCompressor
+
+            compressor = ProgressiveCompressor(
+                self.project_root, self.novel_id, create_dirs=False
+            )
+            arcs_dir = compressor.compression_dir / "arcs"
+            if arcs_dir.is_dir():
+                arc_blocks: list[str] = []
+                for arc_path in sorted(arcs_dir.glob("*.yaml")):
+                    comp = compressor._load_arc_compression(arc_path.stem)
+                    if comp and comp.merged_summary.strip():
+                        arc_blocks.append(f"### {comp.arc_id}\n{comp.merged_summary.strip()[:1200]}")
+                if arc_blocks:
+                    parts.append("【历史篇渐进压缩摘要】\n" + "\n\n".join(arc_blocks[:6]))
+        except Exception:
+            pass
+
+        roots = outline.get("roots") if isinstance(outline, dict) else []
+        if isinstance(roots, list) and roots:
+            macro_lines: list[str] = []
+            for root in roots:
+                if not isinstance(root, dict):
+                    continue
+                title = str(root.get("title") or root.get("id") or "").strip()
+                summary = str(root.get("summary") or root.get("content") or "").strip()
+                first_line = summary.splitlines()[0][:140] if summary else ""
+                macro_lines.append(f"- {title}：{first_line}" if first_line else f"- {title}")
+            if macro_lines:
+                parts.append("【全书卷/篇结构总览】\n" + "\n".join(macro_lines))
+
+        # 2. Anchor-centered chapter window (±15 chapters) so ch_228 is never head-truncated away!
+        start = max(0, anchor_index - 15)
+        end = min(len(chapters), anchor_index + 16)
+        local_lines = [
+            self._render_outline_chapter(
+                chapters[idx],
+                marker="分歧锚点" if idx == anchor_index else "",
+            )
+            for idx in range(start, end)
+        ]
+        if local_lines:
+            parts.append(
+                f"【锚点周边大纲窗口（第 {start + 1}–{end} 章 / 共 {len(chapters)} 章）】\n"
+                + "\n".join(local_lines)
+            )
+        return "\n\n".join(parts)[:max_chars]
 
     def chapter_options(self) -> dict[str, Any]:
         from tools.outline_tree import build_outline_structure

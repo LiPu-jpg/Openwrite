@@ -84,6 +84,68 @@ DEFAULT_CONTEXT_TRUTH_RECENT_CHAPTERS = 12
 DEFAULT_CONTEXT_TRUTH_MAX_CHARS = 3600
 
 
+def resolve_active_context_window(default: int = 64_000) -> int:
+    """Resolve the active model's context window tokens (profile -> env -> default)."""
+    import os
+
+    try:
+        from tools.model_profiles import active_model_profile
+
+        profile = active_model_profile() or {}
+        raw = profile.get("context_tokens") or os.getenv("OPENWRITE_CONTEXT_TOKENS")
+        if raw:
+            value = int(raw)
+            if value > 0:
+                return value
+    except Exception:
+        pass
+    try:
+        env_raw = os.getenv("OPENWRITE_CONTEXT_TOKENS")
+        if env_raw:
+            value = int(env_raw)
+            if value > 0:
+                return value
+    except Exception:
+        pass
+    return default
+
+
+def truth_context_budget_for_window(
+    context_window_tokens: int | None = None,
+) -> tuple[int, int]:
+    """Return `(recent_window_chapters, max_chars_per_doc)` scaled to model window.
+
+    Keeps 32K tight windows safe from protected-context starvation while giving
+    64K and 128K+ models rich multi-dozen-chapter continuity without waste.
+    """
+    window = (
+        int(context_window_tokens)
+        if context_window_tokens and int(context_window_tokens) > 0
+        else resolve_active_context_window()
+    )
+    if window <= 36_000:
+        return (12, 3_600)
+    if window <= 96_000:
+        return (20, 6_000)
+    return (30, 10_000)
+
+
+def chapter_memory_chars_for_window(
+    context_window_tokens: int | None = None,
+) -> int:
+    """Return the chapter-memory context character budget scaled to model window."""
+    window = (
+        int(context_window_tokens)
+        if context_window_tokens and int(context_window_tokens) > 0
+        else resolve_active_context_window()
+    )
+    if window <= 36_000:
+        return 4_000
+    if window <= 96_000:
+        return 6_500
+    return 10_000
+
+
 def _truth_chapter_index(chapter_id: str) -> int:
     match = re.search(r"(\d+)", str(chapter_id or ""))
     return int(match.group(1)) if match else 0
@@ -141,11 +203,13 @@ def _compact_chapter_note_block(
     if older_blocks:
         first_ch = older_blocks[0][1]
         last_ch = older_blocks[-1][1]
-        digest_budget = max(360, min(900, budget_chars // 3))
+        digest_budget = min(2_400, max(220, budget_chars // 4))
+        max_milestones = max(3, min(24, digest_budget // 85))
         seen_norms: set[str] = set()
         milestones: list[str] = []
-        # Walk older blocks and keep distinct milestone transitions (always bias
-        # toward first, turning-point, and latest distinct summaries)
+        # Walk older blocks and keep distinct milestone transitions (bias toward
+        # earliest baseline, evenly-spaced mid-book turning points, and latest
+        # distinct summaries right before the verbatim recent window).
         distinct: list[tuple[str, str]] = []
         for _idx, heading, note_body in older_blocks:
             one_line = re.sub(r"\s+", " ", note_body).strip()
@@ -157,11 +221,25 @@ def _compact_chapter_note_block(
             seen_norms.add(norm)
             distinct.append((heading, one_line))
         if distinct:
-            # Always keep earliest milestone + most recent distinct milestones within budget
-            ordered = [distinct[0], *distinct[1:][-8:]] if len(distinct) > 9 else distinct
+            if len(distinct) > max_milestones:
+                tail_count = max(5, max_milestones // 2)
+                mid_slots = max(0, max_milestones - 1 - tail_count)
+                middle_pool = distinct[1:-tail_count]
+                mid_selected: list[tuple[str, str]] = []
+                if mid_slots > 0 and middle_pool:
+                    step = max(1, len(middle_pool) / mid_slots)
+                    for slot in range(mid_slots):
+                        pos = min(len(middle_pool) - 1, int(slot * step))
+                        candidate = middle_pool[pos]
+                        if not mid_selected or mid_selected[-1] != candidate:
+                            mid_selected.append(candidate)
+                ordered = [distinct[0], *mid_selected, *distinct[-tail_count:]]
+            else:
+                ordered = distinct
             used = 0
+            line_cap = 140 if budget_chars >= 6_000 else 110
             for heading, one_line in ordered:
-                clipped = one_line[:110] + ("…" if len(one_line) > 110 else "")
+                clipped = one_line[:line_cap] + ("…" if len(one_line) > line_cap else "")
                 line = f"- {heading}：{clipped}"
                 if milestones and used + len(line) + 1 > digest_budget:
                     break
@@ -172,7 +250,7 @@ def _compact_chapter_note_block(
 
     # Fit recent window verbatim within remaining budget (newest chapters prioritized)
     reserved = len(lead) + len(digest_block) + 12
-    recent_budget = max(600, budget_chars - reserved)
+    recent_budget = max(250, budget_chars - reserved)
     selected_recent: list[str] = []
     used_recent = 0
     for _idx, heading, note_body in reversed(recent_blocks):
@@ -241,9 +319,9 @@ def compact_truth_for_context(
 
     static_chars = sum(len(chunk) for _, chunk in static_parts)
     # Keep canonical structured sections intact while guaranteeing incremental
-    # recent chapters still get meaningful budget.
-    remaining = max(1200, max_chars - min(static_chars, max_chars // 2))
-    per_inc_budget = max(800, remaining // len(incremental_parts))
+    # recent chapters stay strictly inside `max_chars` even for tight budgets.
+    remaining = max(320, max_chars - min(static_chars, max_chars // 2))
+    per_inc_budget = max(320, remaining // len(incremental_parts))
 
     rebuilt: list[tuple[int, str]] = list(static_parts)
     for pos, heading_line, body in incremental_parts:
@@ -343,19 +421,40 @@ class TruthFilesManager:
         self,
         target_chapter: str = "",
         *,
-        recent_window: int = DEFAULT_CONTEXT_TRUTH_RECENT_CHAPTERS,
-        max_chars_per_doc: int = DEFAULT_CONTEXT_TRUTH_MAX_CHARS,
+        recent_window: int | None = None,
+        max_chars_per_doc: int | None = None,
+        context_window_tokens: int | None = None,
     ) -> TruthFiles:
         """Load truth files projected into a bounded rolling window for LLM context.
 
         Full canonical history remains intact on disk (`runtime_state.json` and
-        `data/world/*.md`). For long novels (50–2,000+ chapters), older
-        `### ch_XXX` notes are rolled into a deduplicated historical milestone
-        digest while keeping structured canonical state and the latest
-        `recent_window` chapters verbatim so continuity never starves or blows
-        the protected context budget.
+        `data/world/*.md`). When `recent_window` / `max_chars_per_doc` are omitted,
+        limits scale adaptively with the active model context window (32K -> 12ch/3.6K,
+        64K -> 20ch/6K, 128K+ -> 30ch/10K per truth doc).
         """
+        default_window, default_chars = truth_context_budget_for_window(
+            context_window_tokens
+        )
+        effective_window = default_window if recent_window is None else recent_window
+        effective_chars = (
+            default_chars if max_chars_per_doc is None else max_chars_per_doc
+        )
         full = self.load_truth_files()
+        return self._project_truth_files(
+            full,
+            target_chapter=target_chapter,
+            recent_window=effective_window,
+            max_chars_per_doc=effective_chars,
+        )
+
+    @staticmethod
+    def _project_truth_files(
+        full: TruthFiles,
+        *,
+        target_chapter: str = "",
+        recent_window: int = DEFAULT_CONTEXT_TRUTH_RECENT_CHAPTERS,
+        max_chars_per_doc: int = DEFAULT_CONTEXT_TRUTH_MAX_CHARS,
+    ) -> TruthFiles:
         projected = TruthFiles(
             current_state=compact_truth_for_context(
                 full.current_state,
@@ -378,6 +477,33 @@ class TruthFilesManager:
             metadata=dict(full.metadata),
         )
         return projected
+
+    def load_context_snapshot_before(
+        self,
+        chapter_number: int,
+        *,
+        target_chapter: str = "",
+        recent_window: int | None = None,
+        max_chars_per_doc: int | None = None,
+        context_window_tokens: int | None = None,
+    ) -> TruthFiles | None:
+        """Load the pre-write truth snapshot projected cleanly for reviewer context."""
+        snapshot = self.load_snapshot_before(chapter_number)
+        if snapshot is None:
+            return None
+        default_window, default_chars = truth_context_budget_for_window(
+            context_window_tokens
+        )
+        effective_window = default_window if recent_window is None else recent_window
+        effective_chars = (
+            default_chars if max_chars_per_doc is None else max_chars_per_doc
+        )
+        return self._project_truth_files(
+            snapshot,
+            target_chapter=target_chapter or f"ch_{max(0, chapter_number - 1):03d}",
+            recent_window=effective_window,
+            max_chars_per_doc=effective_chars,
+        )
 
     def save_truth_files(self, truth: TruthFiles):
         """保存所有真相文件。

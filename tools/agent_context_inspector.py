@@ -291,7 +291,9 @@ class AgentContextInspector:
         context = ContextBuilder(self.project_root, self.novel_id).build_generation_context(
             chapter_id
         )
-        truth = TruthFilesManager(self.project_root, self.novel_id).load_truth_files()
+        truth = TruthFilesManager(self.project_root, self.novel_id).load_context_truth_files(
+            chapter_id
+        )
         effective_target = int(target_words or getattr(context, "target_words", 0) or 6000)
         payload = build_writer_payload(
             context=context,
@@ -360,10 +362,15 @@ class AgentContextInspector:
             payload["target_words"] = run.effective_target_words
         prewrite = TruthFilesManager(
             self.project_root, self.novel_id
-        ).load_snapshot_before(self._chapter_number(chapter_id))
+        ).load_context_snapshot_before(
+            self._chapter_number(chapter_id),
+            target_chapter=chapter_id,
+        )
         if prewrite is not None:
             payload["current_state"] = prewrite.current_state
             payload["relationships"] = prewrite.relationships
+            if prewrite.ledger:
+                payload["ledger"] = prewrite.ledger
         capture = _CaptureClient()
         reviewer = ReviewerAgent(
             AgentContext(capture, "context-inspector", str(self.project_root))

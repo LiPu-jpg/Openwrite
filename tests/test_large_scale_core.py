@@ -696,3 +696,367 @@ class TestLinearScaleIOAndCeilings:
         targets = normalize_writing_targets({"book_words": 20_000_000, "chapter_words": 50_000})
         assert targets["book_words"] == 20_000_000
         assert targets["chapter_words"] == 50_000
+
+
+class TestEndToEndPromptWiringAndAdaptiveBudgets:
+    def test_adaptive_truth_and_memory_budgets_scale_by_context_window(self, tmp_path: Path):
+        from tools.truth_manager import (
+            chapter_memory_chars_for_window,
+            truth_context_budget_for_window,
+        )
+
+        assert truth_context_budget_for_window(32_000) == (12, 3_600)
+        assert truth_context_budget_for_window(64_000) == (20, 6_000)
+        assert truth_context_budget_for_window(128_000) == (30, 10_000)
+        assert chapter_memory_chars_for_window(32_000) == 4_000
+        assert chapter_memory_chars_for_window(64_000) == 6_500
+        assert chapter_memory_chars_for_window(128_000) == 10_000
+
+        project_root, _ = _bootstrap_novel(tmp_path)
+        manager = TruthFilesManager(project_root, "scale_epic")
+        manager.save_truth_files(
+            TruthFiles(
+                current_state=_build_500_chapter_truth_doc("当前状态", 500),
+                ledger=_build_500_chapter_truth_doc("资源账本", 500),
+                relationships=_build_500_chapter_truth_doc("人物关系", 500),
+            )
+        )
+        tight = manager.load_context_truth_files("ch_501", context_window_tokens=32_000)
+        wide = manager.load_context_truth_files("ch_501", context_window_tokens=128_000)
+
+        # 128K window keeps substantially richer recent history than 32K while staying bounded
+        assert len(wide.current_state) > len(tight.current_state)
+        assert "### ch_475" in wide.current_state
+        assert "### ch_475" not in tight.current_state
+        assert "### ch_500" in tight.current_state and "### ch_500" in wide.current_state
+        assert len(wide.current_state) <= 11_000
+
+    def test_writer_and_reviewer_prompts_receive_arcs_sections_progression_entities_and_prev_ch(
+        self, tmp_path: Path
+    ):
+        from tools.agent.reviewer import ReviewerAgent
+        from tools.chapter_pipeline import build_review_payload
+        from tools.novel_service import NovelApplicationService
+
+        project_root, novel_root = _bootstrap_novel(tmp_path)
+        (novel_root / "src" / "progression").mkdir(parents=True, exist_ok=True)
+        (novel_root / "src" / "world" / "entities").mkdir(parents=True, exist_ok=True)
+        (novel_root / "data" / "manuscript" / "custom_vol").mkdir(parents=True, exist_ok=True)
+
+        (novel_root / "src" / "progression" / "beifu_rank.yaml").write_text(
+            "id: beifu_rank\nname: 北府军阶体系\nstages:\n  - 义勇队正\n  - 镇北司马\n  - 北伐大都督\n",
+            encoding="utf-8",
+        )
+        (novel_root / "src" / "world" / "entities" / "jingkou_fort.md").write_text(
+            '+++\nid = "jingkou_fort"\nname = "北固山铁链水寨"\n+++\n# 北固山铁链水寨\n大江咽喉铁索防线，可锁蒙冲百艘。\n',
+            encoding="utf-8",
+        )
+        (novel_root / "src" / "characters" / "liucheng.md").write_text(
+            '+++\nid = "liucheng"\nname = "刘乘"\ntier = "主角"\n+++\n# 刘乘\n淮北流民领袖。\n',
+            encoding="utf-8",
+        )
+        # Put previous chapter in a non-`arc_*` directory to verify exact rglob matching!
+        (novel_root / "data" / "manuscript" / "custom_vol" / "ch_002.md").write_text(
+            "# 第2章 铁链夜警\n\n江雾弥漫，刘乘巡查北固山铁链水寨，忽闻上游号角。\n",
+            encoding="utf-8",
+        )
+        (novel_root / "src" / "outline.md").write_text(
+            "# 百万字史诗\n\n"
+            "## 第1篇：淮水南渡\n\n淮北流民渡江立身。\n\n"
+            "### 第1节：南渡风云\n\n"
+            "#### 第1章：初渡\n\n渡过淮水。\n\n> 预估字数: 3000\n\n"
+            "## 第2篇：北伐定策\n\n京口整军北伐。\n\n"
+            "### 第2节：江防备战\n\n"
+            "#### 第2章：铁链夜警\n\n巡查江防。\n\n> 预估字数: 3000\n\n"
+            "#### 第3章：誓师北渡\n\n刘乘在北固山铁链水寨誓师，晋升北府军阶并挥师渡江。\n\n"
+            "> 预估字数: 3200\n> 出场角色: 刘乘\n",
+            encoding="utf-8",
+        )
+
+        preview = NovelApplicationService(project_root).context_preview(
+            "ch_003", include_agent_payload=True
+        )
+        writer_user_prompt = preview["writer_messages"][1]["content"]
+
+        # Historical arc + current arc section + progression + auto-inferred entity + prev chapter!
+        assert "## 历史篇摘要（前情主线）" in writer_user_prompt
+        assert "淮水南渡" in writer_user_prompt
+        assert "## 当前篇各节脉络" in writer_user_prompt
+        assert "江防备战" in writer_user_prompt
+        assert "进阶体系（beifu_rank）" in writer_user_prompt
+        assert "北府军阶体系" in writer_user_prompt
+        assert "相关设定实体（jingkou_fort）" in writer_user_prompt
+        assert "大江咽喉铁索防线" in writer_user_prompt
+        assert "巡查北固山铁链水寨" in writer_user_prompt
+
+        inv = {row["document"]: row["fully_in_writer_messages"] for row in preview["document_inventory"]}
+        assert inv.get("progression.beifu_rank") is True
+        assert inv.get("entity.jingkou_fort") is True
+
+        # Reviewer payload & audit prompt ALSO receive arcs, sections, progression, and entities!
+        review_payload = build_review_payload(preview["packet"])
+        assert "北府军阶体系" in review_payload["setting_rules"]
+        assert "大江咽喉铁索防线" in review_payload["setting_rules"]
+        assert "淮水南渡" in review_payload["historical_arc_summaries"]
+        reviewer = ReviewerAgent.__new__(ReviewerAgent)
+        audit_prompt, _report = reviewer._build_audit_user_prompt(
+            "正文测试",
+            review_payload,
+            [2, 3, 4, 5],
+            system_prompt="sys",
+            output_budget=1024,
+        )
+        assert "世界规则与进阶体系" in audit_prompt
+        assert "北府军阶体系" in audit_prompt
+        assert "历史篇摘要" in audit_prompt
+
+    def test_progressive_compressor_auto_sync_persists_idempotently_and_refreshes_on_edit(
+        self, tmp_path: Path
+    ):
+        project_root, novel_root = _bootstrap_novel(tmp_path)
+        (novel_root / "src" / "outline.md").write_text(
+            "# 渐进压缩测试\n\n"
+            "## 第1篇：初起\n\n主角起家。\n\n"
+            "### 第1节：立营\n\n"
+            "#### 第1章：开局\n\n建立营寨。\n\n"
+            "#### 第2章：首胜\n\n击退来犯之敌。\n\n"
+            "### 第2节：结盟\n\n"
+            "#### 第3章：盟约\n\n与名士结盟。\n\n"
+            "## 第2篇：争锋\n\n全面北伐。\n\n"
+            "### 第3节：出师\n\n"
+            "#### 第4章：渡江\n\n率军渡江。\n\n"
+            "#### 第5章：未写\n\n待写章节。\n",
+            encoding="utf-8",
+        )
+        mem = ChapterMemoryStore(project_root, "scale_epic")
+        for idx, summary in (
+            (1, "第1章建立江岸流民营寨，确立军纪。"),
+            (2, "第2章夜袭敌营大获全胜，声望大震。"),
+            (3, "第3章与谢安石立下北伐粮道密约。"),
+            (4, "第4章率北府先登强渡长江。"),
+        ):
+            cid = f"ch_{idx:03d}"
+            (novel_root / "data" / "manuscript" / "arc_001" / f"{cid}.md").write_text(
+                f"# 第{idx}章\n\n{summary}\n", encoding="utf-8"
+            )
+            mem.save(chapter_id=cid, title=f"第{idx}章", summary=summary, word_count=3000)
+
+        compressor = ProgressiveCompressor(project_root, "scale_epic")
+        first = compressor.sync_completed_units()
+        assert set(first["sections_updated"]) == {"sec_001", "sec_002"}
+        assert first["arcs_updated"] == ["arc_001"]
+        assert (novel_root / "data" / "compressed" / "sections" / "sec_001.yaml").is_file()
+        assert (novel_root / "data" / "compressed" / "sections" / "sec_002.yaml").is_file()
+        assert (novel_root / "data" / "compressed" / "arcs" / "arc_001.yaml").is_file()
+        # Incomplete section sec_003 / arc_002 (ch_005 missing) must NOT be compressed yet
+        assert not (novel_root / "data" / "compressed" / "sections" / "sec_003.yaml").exists()
+        assert not (novel_root / "data" / "compressed" / "arcs" / "arc_002.yaml").exists()
+
+        # Second call is a zero-write idempotent no-op
+        second = compressor.sync_completed_units()
+        assert second == {"sections_updated": [], "arcs_updated": []}
+
+        # Updating ch_002 refreshes sec_001 AND cascades to arc_001
+        (novel_root / "data" / "manuscript" / "arc_001" / "ch_002.md").write_text(
+            "# 第2章\n\n改写后的重大转折：截获敌军虎符并收降降卒。\n", encoding="utf-8"
+        )
+        mem.save(
+            chapter_id="ch_002",
+            title="第2章",
+            summary="改写后的重大转折：截获敌军虎符并收降降卒。",
+            word_count=3200,
+        )
+        third = compressor.sync_completed_units()
+        assert third["sections_updated"] == ["sec_001"]
+        assert third["arcs_updated"] == ["arc_001"]
+        refreshed_arc = compressor._load_arc_compression("arc_001")
+        assert refreshed_arc is not None and "虎符" in refreshed_arc.merged_summary
+
+    def test_narrative_forecast_250_chapters_centers_on_anchor_and_ranks_foreshadowing(
+        self, tmp_path: Path
+    ):
+        from tools.narrative_forecast import NarrativeForecastService
+
+        project_root, novel_root = _bootstrap_novel(tmp_path)
+        outline_lines = ["# 250章超长推演测试", ""]
+        for arc_idx in range(1, 3):
+            outline_lines.append(f"## 第{arc_idx}篇：大篇{arc_idx}\n\n大篇{arc_idx}核心梗概。\n")
+            start_ch = 1 if arc_idx == 1 else 126
+            end_ch = 125 if arc_idx == 1 else 250
+            outline_lines.append(f"### 第{arc_idx}节：章节群{start_ch}-{end_ch}\n")
+            for cid_num in range(start_ch, end_ch + 1):
+                outline_lines.append(
+                    f"#### 第{cid_num}章：局势演进{cid_num}\n\n"
+                    + f"第{cid_num}章详细纲要：围绕江淮军防、粮草调度与门阀博弈展开推进。" * 2
+                    + "\n\n> 预估字数: 3500\n"
+                )
+        raw_outline = "\n".join(outline_lines)
+        assert len(raw_outline) > 20_000
+        (novel_root / "src" / "outline.md").write_text(raw_outline, encoding="utf-8")
+
+        # Write truth files & 35 foreshadowing nodes (33 far low-priority + 1 overdue + 1 anchor-due)
+        TruthFilesManager(project_root, "scale_epic").save_truth_files(
+            TruthFiles(
+                current_state=_build_500_chapter_truth_doc("当前状态", 244),
+                ledger=_build_500_chapter_truth_doc("资源账本", 244),
+                relationships=_build_500_chapter_truth_doc("人物关系", 244),
+            )
+        )
+        nodes = {
+            f"fs_far_{i:02d}": {
+                "id": f"fs_far_{i:02d}",
+                "content": f"远期支线伏笔{i}",
+                "status": "埋伏",
+                "layer": "支线",
+                "created_at": "ch_010",
+                "weight": 2,
+                "target_chapter": f"ch_{400 + i}",
+            }
+            for i in range(33)
+        }
+        nodes["fs_overdue_240"] = {
+            "id": "fs_overdue_240",
+            "content": "第240章已逾期的密信暗线",
+            "status": "待收",
+            "layer": "主线",
+            "created_at": "ch_180",
+            "weight": 9,
+            "target_chapter": "ch_240",
+        }
+        nodes["fs_window_246"] = {
+            "id": "fs_window_246",
+            "content": "第246章推演窗口内必收的北伐虎符伏笔",
+            "status": "待收",
+            "layer": "主线",
+            "created_at": "ch_200",
+            "weight": 8,
+            "target_chapter": "ch_246",
+        }
+        (novel_root / "data" / "foreshadowing" / "dag.yaml").write_text(
+            yaml.safe_dump({"nodes": nodes, "edges": [], "status": {}}, allow_unicode=True),
+            encoding="utf-8",
+        )
+
+        # Write 20 drafted chapters right before anchor ch_245
+        for num in range(225, 245):
+            (novel_root / "data" / "manuscript" / "arc_001" / f"ch_{num:03d}.md").write_text(
+                f"# 第{num}章\n\n正文{num}。\n", encoding="utf-8"
+            )
+
+        orig_inspect = ManuscriptAcceptanceService.inspect
+        inspect_calls = 0
+
+        def _counting_inspect(self):
+            nonlocal inspect_calls
+            inspect_calls += 1
+            return orig_inspect(self)
+
+        with patch.object(ManuscriptAcceptanceService, "inspect", _counting_inspect):
+            candidate = NarrativeForecastService(project_root, "scale_epic").create(
+                divergence="刘乘在ch_245选择奇袭徐州还是稳守京口？",
+                anchor_chapter_id="ch_245",
+                branch_count=2,
+                horizon=3,
+            )
+
+        # Single inspect call even with 16 drafted memories loaded
+        assert inspect_calls <= 1
+        brief = candidate.context_brief
+        # Anchor-centered outline digest includes ch_245 & surrounding chapters (NOT chopped at ch_050!)
+        assert "锚点周边大纲窗口" in brief
+        assert "ch_245" in brief and "局势演进245" in brief
+        # Rolling truth state included and bounded
+        assert "世界当前状态（滚动摘要）" in brief
+        assert "ch_244" in brief
+        # Overdue & window-due foreshadowing beat the 33 low-priority far nodes!
+        assert "fs_overdue_240" in brief
+        assert "fs_window_246" in brief
+        assert brief.index("fs_overdue_240") < brief.index("fs_window_246")
+
+    def test_revision_service_injects_canon_style_truth_character_and_terminology(
+        self, tmp_path: Path
+    ):
+        from tools.revision_service import RevisionService
+
+        project_root, novel_root = _bootstrap_novel(tmp_path)
+        (novel_root / "data" / "style" / "composed.md").write_text(
+            "古雅白描，禁用现代网络热词。", encoding="utf-8"
+        )
+        (novel_root / "src" / "characters" / "liucheng.md").write_text(
+            '+++\nid = "liucheng"\nname = "刘乘"\n+++\n# 刘乘\n沉稳克制，极少疾言厉色。\n',
+            encoding="utf-8",
+        )
+        (novel_root / "src" / "world" / "terminology.md").write_text(
+            "专名规范：北府军（不可写成北府兵团）。", encoding="utf-8"
+        )
+        TruthFilesManager(project_root, "scale_epic").save_truth_files(
+            TruthFiles(
+                current_state="### ch_001\n刘乘驻守北固山军帐。",
+                ledger="军粮三千斛。",
+                relationships="刘乘 -> 谢安石：政治同盟。",
+            )
+        )
+        prose = "# 第1章 夜议\n\n灯火摇曳，刘乘按剑沉思，望向江北。\n"
+        (novel_root / "data" / "manuscript" / "arc_001" / "ch_001.md").write_text(
+            prose, encoding="utf-8"
+        )
+        captured: list[dict] = []
+
+        def _capture_gen(payload: dict) -> dict:
+            captured.append(payload)
+            return {"replacement_text": "刘乘扶剑默立", "rationale": "贴合人设", "risk_flags": []}
+
+        service = RevisionService(
+            project_root, "scale_epic", generator=_capture_gen, validator=lambda *_: []
+        )
+        start = prose.index("刘乘按剑沉思")
+        end = start + len("刘乘按剑沉思")
+        service.create_selection(
+            chapter_id="ch_001",
+            start=start,
+            end=end,
+            original_text="刘乘按剑沉思",
+            expected_document_revision=service.fingerprint(prose),
+            action="rewrite",
+        )
+        assert captured
+        canon_ctx = captured[0]["canon_context"]
+        assert "古雅白描" in canon_ctx
+        assert "北固山军帐" in canon_ctx
+        assert "沉稳克制" in canon_ctx
+        assert "北府军" in canon_ctx
+
+    def test_agent_context_inspector_uses_bounded_truth_and_snapshot_on_500_chapters(
+        self, tmp_path: Path, monkeypatch
+    ):
+        from tools.agent_context_inspector import AgentContextInspector
+
+        monkeypatch.setenv("OPENWRITE_CONTEXT_TOKENS", "32768")
+        monkeypatch.setenv("LLM_MAX_TOKENS", "4096")
+        project_root, novel_root = _bootstrap_novel(tmp_path)
+        manager = TruthFilesManager(project_root, "scale_epic")
+        huge = TruthFiles(
+            current_state=_build_500_chapter_truth_doc("当前状态", 500),
+            ledger=_build_500_chapter_truth_doc("资源账本", 500),
+            relationships=_build_500_chapter_truth_doc("人物关系", 500),
+        )
+        manager.save_truth_files(huge)
+        manager.create_snapshot(499)
+        (novel_root / "data" / "manuscript" / "arc_001" / "ch_500.md").write_text(
+            "# 第500章 终战前夜\n\n北固山灯火通明。\n", encoding="utf-8"
+        )
+        (novel_root / "src" / "outline.md").write_text(
+            "# 500章检查\n\n## 第1篇：终局\n\n### 第1节：终战\n\n"
+            "#### 第500章：终战前夜\n\n决战前夜。\n\n> 预估字数: 3000\n\n"
+            "#### 第501章：决战黎明\n\n拂晓渡江。\n\n> 预估字数: 3000\n",
+            encoding="utf-8",
+        )
+        inspector = AgentContextInspector(project_root)
+        writer_res = inspector.inspect("ch_501", agent="writer")
+        assert len(writer_res["agent_payload"]["current_state"]) < 4_200
+        assert "### ch_500" in writer_res["agent_payload"]["current_state"]
+
+        reviewer_res = inspector.inspect("ch_500", agent="reviewer")
+        assert len(reviewer_res["agent_payload"]["current_state"]) < 4_200
+        assert "### ch_499" in reviewer_res["agent_payload"]["current_state"]
+

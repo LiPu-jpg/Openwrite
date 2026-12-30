@@ -682,6 +682,8 @@ class NovelApplicationService:
                 "creative_focus",
                 "core_documents",
                 "story_background",
+                "historical_arc_summaries",
+                "current_arc_sections",
                 "previous_chapter_content",
                 "current_state",
                 "ledger",

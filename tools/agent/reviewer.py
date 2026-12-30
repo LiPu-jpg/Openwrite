@@ -146,10 +146,34 @@ class ReviewerAgent(BaseAgent):
         ("outline", "本章大纲与目标", 7.0, None),
         ("target_words", "目标字数", 2.0, None),
         (
+            "historical_arc_summaries",
+            "历史篇摘要",
+            3.5,
+            frozenset({2, 3, 6, 9, 11, 28, 29, 31, 33, 37}),
+        ),
+        (
+            "current_arc_sections",
+            "当前篇各节脉络",
+            4.5,
+            frozenset({2, 3, 6, 9, 11, 15, 24, 25, 28, 29, 31, 33, 37}),
+        ),
+        (
+            "setting_rules",
+            "世界规则与进阶体系",
+            5.5,
+            frozenset({2, 3, 4, 5, 11, 18, 28, 30, 35, 37}),
+        ),
+        (
             "character_profiles",
             "角色设定",
             6.0,
             frozenset({1, 3, 9, 13, 14, 16, 18, 28, 29, 30, 31, 33, 34, 35, 36, 37}),
+        ),
+        (
+            "character_states",
+            "人物行内状态批注",
+            5.5,
+            frozenset({1, 3, 9, 13, 14, 16, 18, 28, 29, 30, 31, 34, 36, 37}),
         ),
         (
             "current_state",

@@ -641,6 +641,16 @@ class WriterAgent(BaseAgent):
         if context.get("creative_focus"):
             parts.append(f"## 创作罗盘（本次最高优先级）\n{context['creative_focus']}\n")
 
+        if context.get("historical_arc_summaries"):
+            parts.append(
+                f"## 历史篇摘要（前情主线）\n{context['historical_arc_summaries']}\n"
+            )
+
+        if context.get("current_arc_sections"):
+            parts.append(
+                f"## 当前篇各节脉络\n{context['current_arc_sections']}\n"
+            )
+
         # 大纲
         if context.get("outline"):
             parts.append(f"## 本章大纲\n{context['outline']}\n")

@@ -636,6 +636,77 @@ class RevisionService:
             "applied_at": None,
         }
 
+    def _build_canon_context(
+        self,
+        chapter_id: str,
+        selection: str,
+        context_before: str,
+        context_after: str,
+    ) -> str:
+        """Assemble lightweight, read-only style/truth/character/term context for revision."""
+        parts: list[str] = []
+        style_parts: list[str] = []
+        composed = self.novel_root / "data" / "style" / "composed.md"
+        if composed.is_file():
+            try:
+                text = composed.read_text(encoding="utf-8").strip()
+                if text:
+                    style_parts.append(text[:900])
+            except OSError:
+                pass
+        if style_parts:
+            parts.append("### 作品风格约束\n" + "\n".join(style_parts))
+
+        try:
+            from tools.truth_manager import TruthFilesManager
+
+            truth = TruthFilesManager(self.project_root, self.novel_id).load_context_truth_files(
+                chapter_id,
+                recent_window=3,
+                max_chars_per_doc=800,
+            )
+            truth_bits = []
+            if truth.current_state.strip():
+                truth_bits.append(f"当前状态：\n{truth.current_state.strip()[:700]}")
+            if truth.relationships.strip():
+                truth_bits.append(f"人物关系：\n{truth.relationships.strip()[:500]}")
+            if truth_bits:
+                parts.append("### 运行态正典\n" + "\n\n".join(truth_bits))
+        except Exception:
+            pass
+
+        window_text = f"{context_before}\n{selection}\n{context_after}"
+        char_dir = self.novel_root / "src" / "characters"
+        if char_dir.is_dir() and window_text.strip():
+            try:
+                from tools.shared_documents import shared_document_lookup_keys
+
+                matched_chars: list[str] = []
+                for path in sorted(char_dir.glob("*.md")):
+                    raw = path.read_text(encoding="utf-8").strip()
+                    if not raw:
+                        continue
+                    keys = shared_document_lookup_keys(path, content=raw)
+                    if any(key and key in window_text for key in keys):
+                        matched_chars.append(raw[:320])
+                        if len(matched_chars) >= 3:
+                            break
+                if matched_chars:
+                    parts.append("### 段落涉及人物\n" + "\n\n".join(matched_chars))
+            except Exception:
+                pass
+
+        term_path = self.novel_root / "src" / "world" / "terminology.md"
+        if term_path.is_file():
+            try:
+                term_text = term_path.read_text(encoding="utf-8").strip()
+                if term_text:
+                    parts.append("### 术语表\n" + term_text[:600])
+            except OSError:
+                pass
+
+        return "\n\n".join(parts)[:2800]
+
     def _generate(
         self,
         *,
@@ -646,11 +717,17 @@ class RevisionService:
         request: dict[str, Any],
         review_issues: list[dict[str, Any]],
     ) -> dict[str, Any]:
+        context_before = content[max(0, start - 1600) : start]
+        selection = content[start:end]
+        context_after = content[end : end + 1600]
         payload = {
             "chapter_id": chapter_id,
-            "selection": content[start:end],
-            "context_before": content[max(0, start - 1600) : start],
-            "context_after": content[end : end + 1600],
+            "selection": selection,
+            "context_before": context_before,
+            "context_after": context_after,
+            "canon_context": self._build_canon_context(
+                chapter_id, selection, context_before, context_after
+            ),
             "request": request,
             "review_issues": review_issues,
         }
@@ -678,12 +755,18 @@ class RevisionService:
             f"- {item.get('summary')}: {item.get('suggestion')}"
             for item in issues
         )
+        canon_context = str(payload.get("canon_context") or "").strip()
+        canon_block = (
+            f"\n参考正典与风格（修订须遵守，不可违背）：\n{canon_context}\n"
+            if canon_context
+            else ""
+        )
         user_prompt = f"""修订目标：{REVISION_ACTIONS.get(action, action)}
 补充要求：{instruction or '无'}
 目标长度：{target_units or '保持与原文相近'}
 相关审稿问题：
 {issue_text or '无'}
-
+{canon_block}
 前文（只供衔接）：
 {payload.get('context_before') or '无'}
 

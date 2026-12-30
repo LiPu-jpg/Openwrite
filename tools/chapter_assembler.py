@@ -270,7 +270,10 @@ class ChapterAssemblerV2:
         ensure_runtime_fresh(self.project_root, self.novel_id)
         hierarchy = self._load_hierarchy()
         chapter = hierarchy.get_node(chapter_id)
-        truth = self.truth_manager.load_context_truth_files(chapter_id)
+        truth = self.truth_manager.load_context_truth_files(
+            chapter_id,
+            context_window_tokens=self._context_policy.context_window_tokens,
+        )
 
         packet = ChapterAssemblyPacket(
             novel_id=self.novel_id,
@@ -701,7 +704,10 @@ class ChapterAssemblerV2:
         return documents
 
     def _load_protagonist_state(self, hierarchy: OutlineHierarchy, chapter_id: str) -> str:
-        truth = self.truth_manager.load_context_truth_files(chapter_id)
+        truth = self.truth_manager.load_context_truth_files(
+            chapter_id,
+            context_window_tokens=self._context_policy.context_window_tokens,
+        )
         current_state = truth.current_state or ""
         if not current_state.strip():
             return ""
@@ -809,7 +815,13 @@ class ChapterAssemblerV2:
             # chapters of the arc rather than prefix-truncating away chapters 21+.
             is_historical = i < current_index
             is_distant = total_eligible - i > 4
-            arc_limit = 1000 if is_distant else 2000
+            window_tokens = self._context_policy.context_window_tokens
+            if window_tokens >= 96_000:
+                arc_limit = 1200 if is_distant else 2400
+            elif window_tokens <= 36_000:
+                arc_limit = 900 if is_distant else 1600
+            else:
+                arc_limit = 1000 if is_distant else 2000
             cached_summary = ""
             if is_historical:
                 cached = compressor._load_arc_compression(arc.node_id)
@@ -971,15 +983,39 @@ class ChapterAssemblerV2:
         if chapter is None:
             return []
 
+        concepts: List[str] = list(chapter.involved_settings)
         section = hierarchy.get_parent_section(chapter_id)
-        if section is None:
-            return list(chapter.involved_settings)
+        if section is not None:
+            for ch_id in section.children_ids:
+                node = hierarchy.get_node(ch_id)
+                if node:
+                    concepts.extend(node.involved_settings)
 
-        concepts: List[str] = []
-        for ch_id in section.children_ids:
-            node = hierarchy.get_node(ch_id)
-            if node:
-                concepts.extend(node.involved_settings)
+        # Also infer world entities explicitly mentioned in the target chapter's
+        # outline or draft text (by id, display name, heading, or aliases), matching
+        # character inference so authored entity cards are not missed when
+        # `involved_settings` is omitted from the outline metadata.
+        entities_root = self.src_root / "world" / "entities"
+        if entities_root.is_dir():
+            chapter_text = "\n".join(
+                [
+                    chapter.title,
+                    chapter.summary,
+                    chapter.content_focus,
+                    *chapter.goals,
+                    *chapter.beats,
+                    *chapter.hooks,
+                    self._load_current_chapter_content(chapter_id),
+                ]
+            )
+            if chapter_text.strip():
+                for path in sorted(entities_root.rglob("*.md")):
+                    text = self._load_text(path)
+                    if not text:
+                        continue
+                    keys = shared_document_lookup_keys(path, content=text)
+                    if any(key and key in chapter_text for key in keys):
+                        concepts.append(path.stem)
         return self._dedupe(concepts)
 
     def _load_previous_chapter_content(self, chapter_id: str) -> str:
@@ -989,17 +1025,29 @@ class ChapterAssemblerV2:
 
         prev = f"ch_{idx - 1:03d}"
         manuscript_root = self.runtime_root / "manuscript"
-        for path in sorted(manuscript_root.glob("arc_*/" + prev + "*.md")):
-            text = self._load_text(path)
-            if text:
-                from tools.previous_context import select_previous_context
-
-                return select_previous_context(
-                    self.project_root,
-                    self.novel_id,
-                    chapter_id,
-                    strip_character_state_annotations(text),
+        if not manuscript_root.is_dir():
+            return ""
+        for pattern in (f"{prev}.md", f"{prev}_*.md"):
+            matches = sorted(
+                path
+                for path in manuscript_root.rglob(pattern)
+                if path.is_file()
+                and not any(
+                    part.startswith(".")
+                    for part in path.relative_to(manuscript_root).parts
                 )
+            )
+            if matches:
+                text = self._load_text(matches[0])
+                if text:
+                    from tools.previous_context import select_previous_context
+
+                    return select_previous_context(
+                        self.project_root,
+                        self.novel_id,
+                        chapter_id,
+                        strip_character_state_annotations(text),
+                    )
         return ""
 
     def _load_current_chapter_content(self, chapter_id: str) -> str:
@@ -1146,7 +1194,12 @@ class ChapterAssemblerV2:
                 if not concept_set:
                     continue
                 stem = p.stem.lower()
-                if stem in concept_set or any(c in text.lower() for c in concept_set):
+                lookup_keys = {k.lower() for k in shared_document_lookup_keys(p, content=text)}
+                if (
+                    stem in concept_set
+                    or bool(lookup_keys & concept_set)
+                    or any(c in text.lower() for c in concept_set)
+                ):
                     docs[f"entity.{p.stem}"] = text.strip()
 
         return docs

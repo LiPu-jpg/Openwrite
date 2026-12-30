@@ -464,10 +464,10 @@ def run(
                 truth = truth_manager.load_context_truth_files(
                     chapter_id,
                     recent_window=6,
-                    max_chars_per_doc=850,
+                    max_chars_per_doc=1000,
                 )
                 truth_context = "\n".join(
-                    _clean_text(part, 900)
+                    _clean_text(part, 1400)
                     for part in (
                         getattr(truth, "current_state", "") or "",
                         getattr(truth, "ledger", "") or "",
@@ -592,6 +592,12 @@ def run(
 
     try:
         CharacterStateIndex(project_root, novel_id).refresh()
+    except Exception:
+        pass
+    try:
+        from tools.progressive_compressor import ProgressiveCompressor
+
+        ProgressiveCompressor(project_root, novel_id).sync_completed_units()
     except Exception:
         pass
 

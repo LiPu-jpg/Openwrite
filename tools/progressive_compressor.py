@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 from typing import Dict, List, Optional, Any
@@ -25,6 +26,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from models.context_package import GenerationContext
 from models.outline import OutlineHierarchy, OutlineNode
+from tools.file_ops import atomic_write
 
 
 # ── 压缩参数 ──────────────────────────────────────────────────────
@@ -72,6 +74,7 @@ class SectionCompression:
         key_events: Optional[List[str]] = None,
         character_changes: Optional[List[str]] = None,
         word_count: int = 0,
+        source_fingerprint: str = "",
     ):
         self.section_id = section_id
         self.arc_id = arc_id
@@ -79,9 +82,10 @@ class SectionCompression:
         self.key_events = key_events or []
         self.character_changes = character_changes or []
         self.word_count = word_count
+        self.source_fingerprint = str(source_fingerprint or "")
 
     def to_dict(self) -> Dict:
-        return {
+        out = {
             "section_id": self.section_id,
             "arc_id": self.arc_id,
             "compressed_text": self.compressed_text,
@@ -89,6 +93,9 @@ class SectionCompression:
             "character_changes": self.character_changes,
             "word_count": self.word_count,
         }
+        if self.source_fingerprint:
+            out["source_fingerprint"] = self.source_fingerprint
+        return out
 
     @classmethod
     def from_dict(cls, data: Dict) -> "SectionCompression":
@@ -99,6 +106,7 @@ class SectionCompression:
             key_events=data.get("key_events", []),
             character_changes=data.get("character_changes", []),
             word_count=data.get("word_count", 0),
+            source_fingerprint=str(data.get("source_fingerprint") or ""),
         )
 
 
@@ -130,12 +138,14 @@ class ArcCompression:
         section_summaries: Optional[List[SectionCompression]] = None,
         merged_summary: str = "",
         total_word_count: int = 0,
+        source_fingerprint: str = "",
     ):
         self.arc_id = arc_id
         self.previous_arc_summary = previous_arc_summary
         self.section_summaries = section_summaries or []
         self.merged_summary = merged_summary
         self.total_word_count = total_word_count
+        self.source_fingerprint = str(source_fingerprint or "")
 
     def build_merged(self) -> str:
         """合并所有摘要"""
@@ -150,13 +160,16 @@ class ArcCompression:
         return self.merged_summary
 
     def to_dict(self) -> Dict:
-        return {
+        out = {
             "arc_id": self.arc_id,
             "previous_arc_summary": self.previous_arc_summary,
             "section_summaries": [s.to_dict() for s in self.section_summaries],
             "merged_summary": self.merged_summary,
             "total_word_count": self.total_word_count,
         }
+        if self.source_fingerprint:
+            out["source_fingerprint"] = self.source_fingerprint
+        return out
 
     @classmethod
     def from_dict(cls, data: Dict) -> "ArcCompression":
@@ -169,6 +182,7 @@ class ArcCompression:
             section_summaries=section_summaries,
             merged_summary=data.get("merged_summary", ""),
             total_word_count=data.get("total_word_count", 0),
+            source_fingerprint=str(data.get("source_fingerprint") or ""),
         )
 
 
@@ -222,6 +236,7 @@ class ProgressiveCompressor:
         full_text: str,
         key_events: Optional[List[str]] = None,
         character_changes: Optional[List[str]] = None,
+        source_fingerprint: str = "",
     ) -> SectionCompression:
         """压缩一个完成的节(Section)的全文为摘要。
 
@@ -235,6 +250,7 @@ class ProgressiveCompressor:
             key_events=key_events or [],
             character_changes=character_changes or [],
             word_count=len(full_text),
+            source_fingerprint=source_fingerprint,
         )
         self._save_section_compression(result)
         return result
@@ -316,6 +332,8 @@ class ProgressiveCompressor:
         self,
         arc_id: str,
         previous_arc_id: Optional[str] = None,
+        *,
+        source_fingerprint: str = "",
     ) -> ArcCompression:
         """压缩一个完成的篇(Arc)。
 
@@ -336,6 +354,7 @@ class ProgressiveCompressor:
             previous_arc_summary=previous_summary,
             section_summaries=section_compressions,
             total_word_count=sum(s.word_count for s in section_compressions),
+            source_fingerprint=source_fingerprint,
         )
         result.build_merged()
 
@@ -477,9 +496,8 @@ class ProgressiveCompressor:
 
     def _save_section_compression(self, comp: SectionCompression) -> None:
         path = self.compression_dir / "sections" / f"{comp.section_id}.yaml"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w", encoding="utf-8") as f:
-            yaml.safe_dump(comp.to_dict(), f, allow_unicode=True, sort_keys=False)
+        content = yaml.safe_dump(comp.to_dict(), allow_unicode=True, sort_keys=False)
+        atomic_write(path, content)
 
     def _load_section_compression(
         self, section_id: str
@@ -507,9 +525,8 @@ class ProgressiveCompressor:
 
     def _save_arc_compression(self, comp: ArcCompression) -> None:
         path = self.compression_dir / "arcs" / f"{comp.arc_id}.yaml"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w", encoding="utf-8") as f:
-            yaml.safe_dump(comp.to_dict(), f, allow_unicode=True, sort_keys=False)
+        content = yaml.safe_dump(comp.to_dict(), allow_unicode=True, sort_keys=False)
+        atomic_write(path, content)
 
     def _load_arc_compression(self, arc_id: str) -> Optional[ArcCompression]:
         path = self.compression_dir / "arcs" / f"{arc_id}.yaml"
@@ -634,3 +651,195 @@ class ProgressiveCompressor:
             return result
 
         return None
+
+    def _load_outline_hierarchy(self) -> Optional[OutlineHierarchy]:
+        outline_md = self.base_dir / "src" / "outline.md"
+        if outline_md.is_file():
+            try:
+                from tools.outline_parser import OutlineMdParser
+
+                return OutlineMdParser().parse(
+                    outline_md.read_text(encoding="utf-8"),
+                    novel_id=self.novel_id,
+                )
+            except Exception:
+                pass
+        hierarchy_yaml = self.base_dir / "data" / "hierarchy.yaml"
+        if hierarchy_yaml.is_file():
+            try:
+                from tools.outline_cache import deserialize_outline_hierarchy
+
+                data = yaml.safe_load(hierarchy_yaml.read_text(encoding="utf-8")) or {}
+                return deserialize_outline_hierarchy(data, self.novel_id)
+            except Exception:
+                pass
+        return None
+
+    def _manuscript_map(self) -> Dict[str, Path]:
+        manuscript_root = self.base_dir / "data" / "manuscript"
+        found: Dict[str, Path] = {}
+        if not manuscript_root.is_dir():
+            return found
+        for path in sorted(manuscript_root.rglob("ch_*.md")):
+            if not path.is_file():
+                continue
+            rel_parts = path.relative_to(manuscript_root).parts
+            if any(part.startswith(".") for part in rel_parts):
+                continue
+            if re.fullmatch(r"ch_\d+", path.stem):
+                found.setdefault(path.stem, path)
+        return found
+
+    def _memory_map(self) -> Dict[str, Dict[str, Any]]:
+        mem_dir = self.base_dir / "data" / "memory" / "chapters"
+        records: Dict[str, Dict[str, Any]] = {}
+        if not mem_dir.is_dir():
+            return records
+        for path in mem_dir.glob("ch_*.yaml"):
+            if not re.fullmatch(r"ch_\d+", path.stem):
+                continue
+            try:
+                data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+                if isinstance(data, dict):
+                    records[path.stem] = data
+            except Exception:
+                continue
+        return records
+
+    def sync_completed_units(
+        self,
+        hierarchy: Optional[OutlineHierarchy] = None,
+    ) -> Dict[str, List[str]]:
+        """Persist fresh SectionCompression & ArcCompression for all completed units.
+
+        Idempotent and O(N): computes a deterministic fingerprint per completed
+        section/arc and only rewrites YAML files under `data/compressed/` when
+        missing or when an underlying chapter/memory changed.
+        """
+        resolved = hierarchy or self._load_outline_hierarchy()
+        if resolved is None or not resolved.arcs:
+            return {"sections_updated": [], "arcs_updated": []}
+
+        manuscripts = self._manuscript_map()
+        if not manuscripts:
+            return {"sections_updated": [], "arcs_updated": []}
+        memories = self._memory_map()
+        chapter_nodes = {ch.node_id: ch for ch in resolved.chapters}
+        sections_by_id = {sec.node_id: sec for sec in resolved.sections}
+
+        sections_updated: List[str] = []
+        arcs_updated: List[str] = []
+        completed_section_fps: Dict[str, str] = {}
+        completed_arc_fps: Dict[str, str] = {}
+
+        # 1. Sync completed sections
+        for sec in resolved.sections:
+            if not sec.children_ids or not sec.parent_id:
+                continue
+            if not all(cid in manuscripts for cid in sec.children_ids):
+                continue
+            fp_parts: List[str] = [sec.section_id if hasattr(sec, "section_id") else sec.node_id, sec.title]
+            for cid in sec.children_ids:
+                mem = memories.get(cid) or {}
+                rev = str(mem.get("source_revision") or "")
+                summary = str(mem.get("summary") or "").strip()
+                obs = str(mem.get("observations") or "").strip()
+                if not rev:
+                    stat = manuscripts[cid].stat()
+                    rev = f"stat:{stat.st_size}:{stat.st_mtime_ns}"
+                fp_parts.append(f"{cid}:{rev}:{len(summary)}:{len(obs)}")
+            sec_fp = hashlib.sha256("\n".join(fp_parts).encode("utf-8")).hexdigest()[:24]
+            completed_section_fps[sec.node_id] = sec_fp
+
+            existing = self._load_section_compression(sec.node_id)
+            if existing is not None and existing.source_fingerprint == sec_fp and existing.compressed_text.strip():
+                continue
+
+            blocks: List[str] = []
+            if sec.title or sec.summary:
+                blocks.append(f"节：{sec.title}。{sec.summary}".strip())
+            total_words = 0
+            key_events: List[str] = []
+            for cid in sec.children_ids:
+                node = chapter_nodes.get(cid)
+                ch_title = node.title if node else cid
+                mem = memories.get(cid) or {}
+                summary = str(mem.get("summary") or "").strip()
+                obs = str(mem.get("observations") or "").strip()
+                wc = int(mem.get("word_count") or 0)
+                if summary:
+                    line = f"{ch_title}（{cid}）：{summary}"
+                    if obs:
+                        first_obs = obs.splitlines()[0].lstrip("- ").strip()[:100]
+                        if first_obs and first_obs not in summary:
+                            line += f"；关键事实：{first_obs}"
+                    blocks.append(line)
+                    key_events.append(f"{cid}:{summary[:48]}")
+                    total_words += wc
+                else:
+                    try:
+                        prose = manuscripts[cid].read_text(encoding="utf-8")
+                    except Exception:
+                        prose = ""
+                    total_words += len(prose)
+                    clean_lines = [
+                        ln.strip()
+                        for ln in prose.splitlines()
+                        if ln.strip() and not ln.strip().startswith(("#", "//**"))
+                    ]
+                    excerpt = ""
+                    if clean_lines:
+                        excerpt = clean_lines[0][:120]
+                        if len(clean_lines) > 1:
+                            excerpt += " …… " + clean_lines[-1][:120]
+                    elif node and (node.content_focus or node.summary):
+                        excerpt = node.content_focus or node.summary
+                    if excerpt:
+                        blocks.append(f"{ch_title}（{cid}）：{excerpt}")
+
+            combined_text = "\n".join(blocks).strip()
+            if not combined_text:
+                continue
+            comp = self.compress_section(
+                section_id=sec.node_id,
+                arc_id=sec.parent_id,
+                full_text=combined_text,
+                key_events=key_events[:12],
+                source_fingerprint=sec_fp,
+            )
+            if total_words > comp.word_count:
+                comp.word_count = total_words
+                self._save_section_compression(comp)
+            sections_updated.append(sec.node_id)
+
+        # 2. Sync completed arcs (in order so each arc can chain from previous_arc_id)
+        prev_arc_id: Optional[str] = None
+        for arc in resolved.arcs:
+            sec_ids = [sid for sid in arc.children_ids if sid in sections_by_id]
+            if not sec_ids:
+                prev_arc_id = arc.node_id
+                continue
+            if not all(sid in completed_section_fps for sid in sec_ids):
+                prev_arc_id = arc.node_id
+                continue
+            prev_fp = completed_arc_fps.get(prev_arc_id or "", "")
+            arc_fp_seed = "\n".join(
+                [arc.node_id, arc.title, prev_fp, *(f"{sid}:{completed_section_fps[sid]}" for sid in sec_ids)]
+            )
+            arc_fp = hashlib.sha256(arc_fp_seed.encode("utf-8")).hexdigest()[:24]
+            completed_arc_fps[arc.node_id] = arc_fp
+
+            existing_arc = self._load_arc_compression(arc.node_id)
+            if existing_arc is not None and existing_arc.source_fingerprint == arc_fp and existing_arc.merged_summary.strip():
+                prev_arc_id = arc.node_id
+                continue
+
+            self.compress_arc(
+                arc_id=arc.node_id,
+                previous_arc_id=prev_arc_id if prev_arc_id in completed_arc_fps else None,
+                source_fingerprint=arc_fp,
+            )
+            arcs_updated.append(arc.node_id)
+            prev_arc_id = arc.node_id
+
+        return {"sections_updated": sections_updated, "arcs_updated": arcs_updated}

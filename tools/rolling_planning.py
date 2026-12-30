@@ -54,25 +54,46 @@ class RollingPlanningService:
         planned = [item["id"] for item in chapters if item["id"] not in accepted_ids]
         size = self._clamp_window_size(window_size)
         memory_store = ChapterMemoryStore(self.project_root, self.novel_id)
+        acceptance_heads = memory_store._inspect_acceptance()
+        manuscript_index = memory_store._build_manuscript_index()
         summaries = []
         for chapter_id in accepted[-size:]:
-            memory = memory_store.load(chapter_id) or {}
+            memory = memory_store.load(chapter_id, acceptance_heads, manuscript_index) or {}
             summary = str(memory.get("summary") or memory.get("observations") or "").strip()
             if summary:
                 summaries.append(f"{chapter_id}: {summary}")
 
         manager = ForeshadowingDAGManager(self.project_root, self.novel_id)
         dag = manager._load_dag()
+        frontier_num = (
+            max((self._chapter_number(cid) for cid in accepted), default=0) + 1
+        )
         resolved = [
             node.id
             for node in dag.nodes.values()
             if dag.status.get(node.id, node.status) == "已收"
         ]
-        unresolved = [
-            node.id
+        unresolved_nodes = [
+            node
             for node in dag.nodes.values()
             if dag.status.get(node.id, node.status) in {"埋伏", "待收"}
         ]
+
+        def _foreshadow_rank(node: Any) -> tuple[int, int, int, str]:
+            target_num = self._chapter_number(str(getattr(node, "target_chapter", "") or ""))
+            weight = int(getattr(node, "weight", 5) or 5)
+            if target_num > 0 and target_num <= frontier_num:
+                bucket = 0
+            elif target_num > 0 and target_num <= frontier_num + size:
+                bucket = 1
+            elif target_num > 0:
+                bucket = 2
+            else:
+                bucket = 3
+            return (bucket, target_num if target_num > 0 else 10**9, -weight, str(node.id))
+
+        unresolved_nodes.sort(key=_foreshadow_rank)
+        unresolved = [node.id for node in unresolved_nodes]
         style_drift: list[str] = []
         review_store = ReviewStore(self.project_root, self.novel_id)
         for chapter_id in accepted[-size:]:
@@ -477,6 +498,11 @@ class RollingPlanningService:
 
         visit(roots)
         return result
+
+    @staticmethod
+    def _chapter_number(value: str) -> int:
+        match = re.search(r"(\d+)", str(value or ""))
+        return int(match.group(1)) if match else 0
 
     @staticmethod
     def _direction(outline: dict[str, Any]) -> str:

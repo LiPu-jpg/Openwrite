@@ -878,6 +878,12 @@ class ManuscriptAcceptanceService:
             raise ManuscriptAcceptanceError(
                 f"人物状态索引重建失败: {exc}", code="CHARACTER_INDEX_REBUILD_FAILED"
             ) from exc
+        try:
+            from tools.progressive_compressor import ProgressiveCompressor
+
+            ProgressiveCompressor(self.project_root, self.novel_id).sync_completed_units()
+        except Exception:
+            pass
         stage.update({"status": "completed", "completed_at": self._now()})
         operation["updated_at"] = self._now()
         self._write_operation(operation)

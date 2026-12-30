@@ -51,7 +51,10 @@ from .shared_documents import (
     shared_document_lookup_keys,
 )
 from .source_sync import ensure_runtime_fresh
-from .truth_manager import TruthFilesManager
+from .truth_manager import (
+    TruthFilesManager,
+    chapter_memory_chars_for_window,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -220,9 +223,15 @@ class ContextBuilder:
         if hierarchy and hasattr(hierarchy, "get_dramatic_context"):
             dramatic_context = hierarchy.get_dramatic_context(chapter_id)
 
-        # 9. 加载运行时状态文件（上下文滚动投影：保留结构化正典与近章明细，旧章归档摘要）
-        truth = self.truth_manager.load_context_truth_files(chapter_id)
-        chapter_summaries = self.chapter_memory.render_context(chapter_id, max_chars=4000)
+        # 9. 加载运行时状态文件（上下文滚动投影：按模型窗口自适应保留近章明细与里程碑归档）
+        truth = self.truth_manager.load_context_truth_files(
+            chapter_id,
+            context_window_tokens=self.CONTEXT_WINDOW_TOKENS,
+        )
+        chapter_summaries = self.chapter_memory.render_context(
+            chapter_id,
+            max_chars=chapter_memory_chars_for_window(self.CONTEXT_WINDOW_TOKENS),
+        )
         semantic_references, semantic_retrieval = self._get_semantic_references(
             chapter_id,
             current_chapter=current_chapter,
@@ -668,7 +677,9 @@ class ContextBuilder:
         except Exception:
             structured_states = {}
 
-        truth = truth_manager.load_context_truth_files()
+        truth = truth_manager.load_context_truth_files(
+            context_window_tokens=self.CONTEXT_WINDOW_TOKENS
+        )
         dynamic_states = self._parse_current_state_for_characters(truth.current_state, truth.relationships)
 
         # 合并到 profiles（同时兼容 character_id 与显示名 name）
