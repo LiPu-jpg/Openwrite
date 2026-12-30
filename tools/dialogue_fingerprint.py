@@ -111,18 +111,47 @@ class DialogueFingerprintExtractor:
         return fingerprints
 
     def _extract_character_dialogues(self, content: str, character_name: str) -> list[str]:
-        """提取指定角色的对话"""
-        dialogues = []
+        """提取指定角色的对话（兼容剧本冒号格式与真实中文小说引号归属格式）"""
+        dialogues: list[str] = []
+        seen: set[str] = set()
+        escaped = re.escape(character_name)
 
-        # 尝试各种角色名前缀模式
-        patterns = [
-            rf"{re.escape(character_name)}[:：]\s*(.{{1,100}})",
-            rf"「{re.escape(character_name)}」\s*(.{{1,100}})",
+        def _add(text: str) -> None:
+            clean = str(text or "").strip()
+            if len(clean) >= 2 and clean not in seen:
+                seen.add(clean)
+                dialogues.append(clean)
+
+        # 1. 剧本/标记格式（向后兼容）：张三：xxx / 「张三」xxx
+        script_patterns = [
+            rf"{escaped}[:：]\s*(.{{1,100}})",
+            rf"「{escaped}」\s*(.{{1,100}})",
         ]
+        for pattern in script_patterns:
+            for match in re.findall(pattern, content, re.MULTILINE):
+                _add(match)
 
-        for pattern in patterns:
-            matches = re.findall(pattern, content, re.MULTILINE)
-            dialogues.extend(matches)
+        # 2. 真实中文小说叙述归属格式：
+        #    a) 说话人在引号前：谢安搁下紫毫，抬眼道：“……” / 谢安笑道：「……」
+        #    b) 说话人在引号后：“……”谢安沉声道。 / 「……」谢安笑道。
+        #    c) 夹叙分引：“……，”谢安道，“……”
+        speech_verbs = r"(?:说道|道|说|笑道|笑|问|问道|叹道|叹|沉声道|沉声|轻声道|轻声|低声道|低声|冷笑道|冷笑|开口|答道|答|回道|回|喝道|喊道|哼道|喃喃道)"
+        pre_quote = re.compile(
+            rf"{escaped}[^。！？\n]{{0,24}}?{speech_verbs}[：:，,\s]*[“「『]([^”」』\n]{{2,140}})[”」』]"
+        )
+        post_quote = re.compile(
+            rf"[“「『]([^”」』\n]{{2,140}})[”」』]\s*{escaped}[^。！？\n]{{0,12}}?{speech_verbs}"
+        )
+        split_quote = re.compile(
+            rf"[“「『]([^”」』\n]{{2,100}})[”」』]\s*{escaped}[^。！？\n]{{0,16}}?{speech_verbs}[：:，,\s]*[“「『]([^”」』\n]{{2,140}})[”」』]"
+        )
+        for m in split_quote.finditer(content):
+            _add(m.group(1))
+            _add(m.group(2))
+        for m in pre_quote.finditer(content):
+            _add(m.group(1))
+        for m in post_quote.finditer(content):
+            _add(m.group(1))
 
         return dialogues
 

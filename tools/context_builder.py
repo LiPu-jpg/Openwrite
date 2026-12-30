@@ -870,6 +870,12 @@ class ContextBuilder:
             related=static.get("relationships", []),
         )
 
+    @staticmethod
+    def _extract_anchor_chapter(raw: Any) -> str:
+        if isinstance(raw, dict):
+            return str(raw.get("chapter_id") or raw.get("chapter") or "").strip()
+        return str(raw or "").strip()
+
     def _format_foreshadowing_summary(
         self,
         foreshadowing: Optional[ForeshadowingState],
@@ -879,7 +885,9 @@ class ContextBuilder:
         max_items: int = 20,
         max_content_chars: int = 160,
     ) -> str:
-        """Render urgency-ranked open foreshadowing hooks (due > overdue > upcoming > weight)."""
+        """Render 5-state urgency-ranked foreshadowing guardrails:
+        [本章必收] / [本章必埋] > [逾期待收] > [严禁提前揭露] > [近期回收] > [长线].
+        """
         if not foreshadowing:
             return ""
         current_idx = self._parse_chapter_index(chapter_id)
@@ -888,6 +896,7 @@ class ContextBuilder:
             for pid in (getattr(current_chapter, "payoff_of", None) or [])
             if str(pid).strip()
         }
+        planned_statuses = {"planned", "计划", "待埋", "unplanted", "to_plant"}
         seen_ids: set[str] = set()
         candidates: list[tuple[tuple[int, int, int, int], str]] = []
         raw_nodes: list[dict[str, Any]] = []
@@ -907,24 +916,48 @@ class ContextBuilder:
             content = str(node.get("content") or node.get("description") or "").strip()
             if not content:
                 continue
-            target_ch = str(node.get("target_chapter") or node.get("recovered_in") or "").strip()
+            anchors = node.get("anchors") if isinstance(node.get("anchors"), dict) else {}
+            target_ch = (
+                self._extract_anchor_chapter(node.get("reveal_anchor"))
+                or self._extract_anchor_chapter(anchors.get("reveal"))
+                or str(node.get("target_chapter") or node.get("recovered_in") or "").strip()
+            )
+            plant_ch = (
+                self._extract_anchor_chapter(node.get("plant_anchor"))
+                or self._extract_anchor_chapter(anchors.get("plant"))
+                or str(node.get("planned_plant_chapter") or node.get("plant_chapter") or "").strip()
+            )
+            earliest_ch = str(
+                node.get("earliest_reveal") or node.get("earliest_reveal_chapter") or ""
+            ).strip()
+            status = str(node.get("status") or "").strip().casefold()
+            is_planned = bool(node.get("planned")) or status in planned_statuses
+
             target_idx = self._parse_chapter_index(target_ch)
+            plant_idx = self._parse_chapter_index(plant_ch)
+            earliest_idx = self._parse_chapter_index(earliest_ch)
             try:
                 weight = int(node.get("weight") or 5)
             except (TypeError, ValueError):
                 weight = 5
 
-            if node_id in explicit_payoffs or (current_idx > 0 and target_idx == current_idx):
+            if current_idx > 0 and earliest_idx > current_idx:
+                urgency = 2
+                tag = f"严禁提前揭露(最早{earliest_ch})"
+            elif is_planned and current_idx > 0 and plant_idx == current_idx:
+                urgency = 0
+                tag = "本章必埋"
+            elif node_id in explicit_payoffs or (current_idx > 0 and target_idx == current_idx):
                 urgency = 0
                 tag = "本章待收"
             elif current_idx > 0 and 0 < target_idx < current_idx:
                 urgency = 1
                 tag = f"逾期待收(原定{target_ch})"
             elif current_idx > 0 and current_idx < target_idx <= current_idx + 10:
-                urgency = 2
+                urgency = 3
                 tag = f"近期回收({target_ch})"
             else:
-                urgency = 3
+                urgency = 4
                 tag = f"长线({target_ch})" if target_ch else "长线伏笔"
 
             clipped = content[:max_content_chars] + ("…" if len(content) > max_content_chars else "")
@@ -987,15 +1020,30 @@ class ContextBuilder:
             if not isinstance(node, dict):
                 continue
             status = node.get("status", "埋伏")
-            planted_in = node.get("created_at", node.get("planted_in", ""))
-            target_chapter = node.get("target_chapter", "")
+            anchors = node.get("anchors") if isinstance(node.get("anchors"), dict) else {}
+            planted_in = (
+                self._extract_anchor_chapter(node.get("plant_anchor"))
+                or self._extract_anchor_chapter(anchors.get("plant"))
+                or node.get("created_at", node.get("planted_in", ""))
+            )
+            target_chapter = (
+                self._extract_anchor_chapter(node.get("reveal_anchor"))
+                or self._extract_anchor_chapter(anchors.get("reveal"))
+                or node.get("target_chapter", "")
+            )
+            earliest_ch = str(
+                node.get("earliest_reveal") or node.get("earliest_reveal_chapter") or ""
+            ).strip()
 
             planted_idx = self._parse_chapter_index(planted_in)
             target_idx = self._parse_chapter_index(target_chapter)
+            earliest_idx = self._parse_chapter_index(earliest_ch)
 
             if status in _CLOSED_FORESHADOW_STATUSES:
                 state.resolved.append(node)
-            elif status == "待收" or status == "pending":
+            elif status in {"待收", "pending", "planned", "计划", "待埋", "unplanted", "to_plant"}:
+                state.pending.append(node)
+            elif earliest_idx > current_idx:
                 state.pending.append(node)
             elif planted_idx > 0 and planted_idx < current_idx:
                 state.planted.append(node)

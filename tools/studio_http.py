@@ -254,6 +254,7 @@ GET_ROUTES = frozenset(
         "/api/benchmarks/options",
         "/api/context",
         "/api/continuity",
+        "/api/story-pulse",
         "/api/document",
         "/api/diagnostics",
         "/api/dog/graphs",
@@ -473,6 +474,11 @@ class StudioRequestHandler(SimpleHTTPRequestHandler):
             if parsed.path == "/api/continuity":
                 self.app.require_project()
                 self._json(self.app.continuity())
+                return
+            if parsed.path == "/api/story-pulse":
+                self.app.require_project()
+                chapter_id = str(parse_qs(parsed.query).get("chapter", [""])[0] or "").strip()
+                self._json(self.app.story_pulse(chapter_id))
                 return
             if parsed.path == "/api/review/framework":
                 self._json(self.app.review_framework())

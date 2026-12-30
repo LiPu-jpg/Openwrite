@@ -84,6 +84,7 @@ class MultiAgentDirector:
                 or generation_context.target_words
                 or 6000
             ),
+            project_root=Path(self.ctx.project_root),
         )
 
         chapter_number = self._parse_chapter_index(chapter_id)

@@ -560,7 +560,58 @@ class ChapterAssemblerV2:
         }
 
     @staticmethod
+    def _clip_at_boundary(text: str, max_chars: int, *, prefer_tail: bool = False) -> str:
+        """Clip prose or Markdown cleanly at a paragraph/sentence boundary while preserving most of the budget."""
+        if len(text) <= max_chars:
+            return text
+        if max_chars <= 0:
+            return ""
+        min_keep = max(1, int(max_chars * 0.55))
+        if prefer_tail:
+            window = text[-max_chars:]
+            para_span = max(1, int(len(window) * 0.44))
+            sent_span = max(1, int(len(window) * 0.35))
+            for sep, span in (
+                ("\n\n", para_span),
+                ("\n", para_span),
+                ("。", sent_span),
+                ("！", sent_span),
+                ("？", sent_span),
+                ("；", sent_span),
+                (". ", sent_span),
+                ("! ", sent_span),
+                ("? ", sent_span),
+            ):
+                pos = window.find(sep, 0, span)
+                if 0 <= pos < span:
+                    candidate = window[pos + len(sep) :].lstrip()
+                    if len(candidate) >= min_keep:
+                        return candidate
+            return window
+        window = text[:max_chars]
+        para_floor = int(len(window) * 0.56)
+        sent_floor = int(len(window) * 0.65)
+        for sep, floor in (
+            ("\n\n", para_floor),
+            ("\n", para_floor),
+            ("。", sent_floor),
+            ("！", sent_floor),
+            ("？", sent_floor),
+            ("；", sent_floor),
+            (". ", sent_floor),
+            ("! ", sent_floor),
+            ("? ", sent_floor),
+        ):
+            pos = window.rfind(sep, floor)
+            if pos >= floor:
+                candidate = window[: pos + len(sep)].rstrip()
+                if len(candidate) >= min_keep:
+                    return candidate
+        return window
+
+    @classmethod
     def _limit_scalar(
+        cls,
         text: str,
         max_chars: int,
         label: str,
@@ -573,7 +624,7 @@ class ChapterAssemblerV2:
         truncated.append(label)
         if max_chars <= 0:
             return ""
-        return text[-max_chars:] if prefer_tail else text[:max_chars]
+        return cls._clip_at_boundary(text, max_chars, prefer_tail=prefer_tail)
 
     @classmethod
     def _limit_summary_items(

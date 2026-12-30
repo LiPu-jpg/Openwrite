@@ -301,6 +301,7 @@ class AgentContextInspector:
             packet=packet,
             guidance=str(guidance or "").strip(),
             target_words=effective_target,
+            project_root=self.project_root,
         )
         writer = WriterAgent.__new__(WriterAgent)
         request_config = configure_writer_llm(LLMConfig.from_env())

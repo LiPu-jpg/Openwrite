@@ -3857,6 +3857,12 @@ class StudioApplication:
         except NovelServiceError as exc:
             raise self._translate_service_error(exc) from exc
 
+    def story_pulse(self, chapter_id: str = "") -> dict[str, Any]:
+        try:
+            return self._service().story_pulse(target_chapter=str(chapter_id or "").strip())
+        except NovelServiceError as exc:
+            raise self._translate_service_error(exc) from exc
+
     def dog_graphs(self, chapter_id: str = "") -> dict[str, Any]:
         """Read materialized review/delivery graphs without executing verifiers or models."""
         self.require_project()
@@ -7231,6 +7237,11 @@ class LegacyStudioRequestHandler(SimpleHTTPRequestHandler):
             if parsed.path == "/api/continuity":
                 self.app.require_project()
                 self._json(self.app.continuity())
+                return
+            if parsed.path == "/api/story-pulse":
+                self.app.require_project()
+                chapter_id = str(parse_qs(parsed.query).get("chapter", [""])[0] or "").strip()
+                self._json(self.app.story_pulse(chapter_id))
                 return
             if parsed.path == "/api/agents":
                 params = parse_qs(parsed.query)

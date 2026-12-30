@@ -694,10 +694,21 @@ class WriterAgent(BaseAgent):
             )
             parts.append(f"## 本章出场角色\n{chars}\n")
 
+        if context.get("scene_relationships"):
+            parts.append(
+                f"## 本章出场人物关系网（聚焦当前场景）\n{context['scene_relationships']}\n"
+            )
+
+        if context.get("character_voice_anchors"):
+            parts.append(
+                f"## 角色近期说话口吻锚点（保持对白辨识度）\n{context['character_voice_anchors']}\n"
+            )
+
         # 伏笔
         if context.get("foreshadowing_summary"):
             parts.append(
-                f"## 规范伏笔摘要（只推进与本章相关的条目）\n{context['foreshadowing_summary']}\n"
+                "## 规范伏笔摘要（[本章待收]/[本章必埋]须在本章落实；[严禁提前揭露]可铺垫但绝不可点破真相）\n"
+                f"{context['foreshadowing_summary']}\n"
             )
         elif context.get("foreshadowing"):
             pending = context["foreshadowing"].get("pending", [])
@@ -729,6 +740,11 @@ class WriterAgent(BaseAgent):
 
         if context.get("chapter_summaries"):
             parts.append(f"## 历史章节记忆\n{context['chapter_summaries']}\n")
+
+        if context.get("anti_repetition_guard"):
+            parts.append(
+                f"## 近期行文去重与节奏提醒\n{context['anti_repetition_guard']}\n"
+            )
 
         # 外部上下文
         if context.get("external_context"):

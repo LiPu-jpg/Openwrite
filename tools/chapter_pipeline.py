@@ -570,6 +570,7 @@ def build_writer_payload(
     packet: dict[str, Any],
     guidance: str,
     target_words: int,
+    project_root: Path | None = None,
 ) -> dict[str, Any]:
     current_chapter = getattr(context, "current_chapter", None)
     payload: dict[str, Any] = {
@@ -713,6 +714,49 @@ def build_writer_payload(
             payload["external_context"] = "\n\n".join(extra)
     elif guidance:
         payload["external_context"] = guidance
+
+    # Enrich writer payload with zero-LLM scene social subgraph, active cast
+    # dialogue voice anchors, and recent anti-repetition/rhythm guardrails.
+    resolved_novel_id = str(
+        getattr(context, "novel_id", "") or (packet.get("novel_id") if isinstance(packet, dict) else "") or ""
+    ).strip()
+    resolved_chapter_id = str(
+        getattr(context, "chapter_id", "") or (packet.get("chapter_id") if isinstance(packet, dict) else "") or ""
+    ).strip()
+    if project_root is not None and resolved_novel_id:
+        cast_names = [
+            str(item.get("name") or "").strip()
+            for item in (payload.get("active_characters") or [])
+            if isinstance(item, dict) and str(item.get("name") or "").strip()
+        ]
+        try:
+            from tools.story_pulse import (
+                analyze_anti_repetition,
+                build_scene_relationship_graph,
+                extract_cast_voice_anchors,
+            )
+
+            scene_rels = build_scene_relationship_graph(
+                project_root, resolved_novel_id, cast_names
+            )
+            if scene_rels:
+                payload["scene_relationships"] = scene_rels
+            if resolved_chapter_id and cast_names:
+                voice_anchors = extract_cast_voice_anchors(
+                    project_root, resolved_novel_id, resolved_chapter_id, cast_names
+                )
+                if voice_anchors:
+                    payload["character_voice_anchors"] = voice_anchors
+            if resolved_chapter_id:
+                anti_rep = analyze_anti_repetition(
+                    project_root, resolved_novel_id, resolved_chapter_id
+                )
+                guard = str(anti_rep.get("writer_guard") or "").strip()
+                if guard:
+                    payload["anti_repetition_guard"] = guard
+        except Exception:
+            pass
+
     return cast(
         dict[str, Any],
         normalize_context_payload(payload, include_aliases=False),
@@ -1075,6 +1119,7 @@ def execute_write_chapter(project_root: Path, args: dict[str, Any]) -> dict[str,
                 packet=packet,
                 guidance=str(args.get("guidance") or "").strip(),
                 target_words=effective_target_words,
+                project_root=project_root,
             )
             run_manifest = run_store.create(
                 chapter_id,

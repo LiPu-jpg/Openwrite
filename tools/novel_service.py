@@ -609,6 +609,7 @@ class NovelApplicationService:
                 packet=packet,
                 guidance=guidance,
                 target_words=target_policy["target_words"],
+                project_root=self.project_root,
             )
             payload = writer._serial_context(payload, number)
             result["agent_payload"] = payload
@@ -1033,6 +1034,12 @@ class NovelApplicationService:
                     ],
                 }
             )
+        from tools.story_pulse import StoryPulseService
+
+        try:
+            pulse = StoryPulseService(self.project_root, self.novel_id).inspect()
+        except Exception:
+            pulse = {}
         return {
             "truth": {
                 "current_state": truth.current_state,
@@ -1051,7 +1058,15 @@ class NovelApplicationService:
                 self.novel_id, project_root=self.project_root
             ),
             "workflows": workflows,
+            "story_pulse": pulse,
         }
+
+    def story_pulse(self, target_chapter: str = "") -> dict[str, Any]:
+        from tools.story_pulse import StoryPulseService
+
+        return StoryPulseService(self.project_root, self.novel_id).inspect(
+            target_chapter=target_chapter
+        )
 
     def manage_foreshadowing(self, payload: dict[str, Any]) -> dict[str, Any]:
         from tools.foreshadowing_manager import ForeshadowingDAGManager
