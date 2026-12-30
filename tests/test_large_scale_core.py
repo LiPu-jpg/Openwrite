@@ -586,8 +586,8 @@ class TestLinearScaleIOAndCeilings:
         for idx in range(1, 251):
             cid = f"ch_{idx:03d}"
             prose = f"# 第{idx}章\n\n第{idx}章正文内容。\n"
-            (novel_root / "data" / "manuscript" / "arc_001" / f"{cid}.md").write_text(
-                prose, encoding="utf-8"
+            (novel_root / "data" / "manuscript" / "arc_001" / f"{cid}.md").write_bytes(
+                prose.encode("utf-8")
             )
             rev = acceptance.fingerprint(prose)
             acceptance_heads[cid] = {
@@ -997,8 +997,8 @@ class TestEndToEndPromptWiringAndAdaptiveBudgets:
             )
         )
         prose = "# 第1章 夜议\n\n灯火摇曳，刘乘按剑沉思，望向江北。\n"
-        (novel_root / "data" / "manuscript" / "arc_001" / "ch_001.md").write_text(
-            prose, encoding="utf-8"
+        (novel_root / "data" / "manuscript" / "arc_001" / "ch_001.md").write_bytes(
+            prose.encode("utf-8")
         )
         captured: list[dict] = []
 
